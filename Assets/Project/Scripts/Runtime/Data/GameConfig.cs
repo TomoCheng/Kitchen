@@ -15,10 +15,14 @@ namespace Kitchen.Data
 	public sealed class GameConfig : ScriptableObject
 	{
 		// Properties
-		/// <summary>基礎產出間隔（秒，&gt; 0）＝ 冰箱速度 0 級時每格的產出間隔。</summary>
+		/// <summary>每條產線產出 1 個的基礎秒數（&gt; 0，產線模型，企劃書 3.1）＝ 冰箱速度 0 級時的實際倒數時間。</summary>
 		public float ProduceIntervalSeconds => _produceIntervalSeconds;
 		/// <summary>每升一級 fridge_speed 的加速比例（≥ 0，0.05 = 每級 +5%）。</summary>
 		public float SpeedBonusPerLevel => _speedBonusPerLevel;
+		/// <summary>每次玩家輸入讓每條正在倒數的產線剩餘時間減少的秒數（≥ 0，不受速度倍率影響；企劃書 3.1）。</summary>
+		public float TapSeconds => _tapSeconds;
+		/// <summary>冰箱輸入統計保存的最近輸入時間筆數（&gt; 0，傳給 FridgeState 建構子的 recentTapCapacity）。</summary>
+		public int RecentTapCapacity => _recentTapCapacity;
 		/// <summary>冰箱初始格數（5.1：12）；讀檔時 fridge_capacity &lt;= 0 以此補值（5.7）。</summary>
 		public int InitialSlotCount => _initialSlotCount;
 		/// <summary>冰箱格子欄數（5.1：3）。</summary>
@@ -35,7 +39,7 @@ namespace Kitchen.Data
 		/// </summary>
 		public FridgeParams ToFridgeParams()
 		{
-			return new FridgeParams(_produceIntervalSeconds, _speedBonusPerLevel);
+			return new FridgeParams(_produceIntervalSeconds, _speedBonusPerLevel, _tapSeconds);
 		}
 
 		/// <summary>
@@ -51,13 +55,25 @@ namespace Kitchen.Data
 		private void OnValidate()
 		{
 			// 只警告、不拋例外：OnValidate 在 Inspector 編輯中途也會被呼叫，拋例外會干擾編輯
+			bool fridgeBasicValid = true;
 			if (!(_produceIntervalSeconds > 0f) || float.IsInfinity(_produceIntervalSeconds))
 			{
 				Debug.LogWarning($"[GameConfig] Produce interval must be a finite number greater than 0 (current: {_produceIntervalSeconds}).", this);
+				fridgeBasicValid = false;
 			}
 			if (!(_speedBonusPerLevel >= 0f) || float.IsInfinity(_speedBonusPerLevel))
 			{
 				Debug.LogWarning($"[GameConfig] Speed bonus per level must be a finite number >= 0 (current: {_speedBonusPerLevel}).", this);
+				fridgeBasicValid = false;
+			}
+			if (!(_tapSeconds >= 0f) || float.IsInfinity(_tapSeconds))
+			{
+				Debug.LogWarning($"[GameConfig] Tap seconds must be a finite number >= 0 (current: {_tapSeconds}).", this);
+				fridgeBasicValid = false;
+			}
+			if (_recentTapCapacity < 1)
+			{
+				Debug.LogWarning($"[GameConfig] Recent tap capacity must be at least 1 (current: {_recentTapCapacity}).", this);
 			}
 			if (_initialSlotCount <= 0)
 			{
@@ -76,26 +92,38 @@ namespace Kitchen.Data
 				Debug.LogWarning("[GameConfig] Default nickname must not be empty.", this);
 			}
 
-			// 以 Core 的實際規則再驗一次（含極端等級下的溢位 / 下溢檢查），確保執行期 ToFridgeParams 不會失敗
-			try
+			// 基本檢查都通過時，才以 Core 的實際規則補抓極端等級下的溢位 / 下溢，確保執行期 ToFridgeParams 不會失敗；
+			// 基本檢查失敗時上面已警告過，不再讓建構子重複報同一個錯誤
+			if (fridgeBasicValid)
 			{
-				_ = new FridgeParams(_produceIntervalSeconds, _speedBonusPerLevel);
-			}
-			catch (ArgumentOutOfRangeException e)
-			{
-				Debug.LogWarning($"[GameConfig] Current fridge values would be rejected by FridgeParams: {e.Message}", this);
+				try
+				{
+					_ = new FridgeParams(_produceIntervalSeconds, _speedBonusPerLevel, _tapSeconds);
+				}
+				catch (ArgumentOutOfRangeException e)
+				{
+					Debug.LogWarning($"[GameConfig] Current fridge values would be rejected by FridgeParams: {e.Message}", this);
+				}
 			}
 		}
 
 		// Serialized properties
 		[Header("Fridge")]
-		[Tooltip("基礎產出間隔（秒，> 0）：每格從空到產出 1 個食材的時間，冰箱速度 0 級時的值。實際間隔 = 此值 / (1 + 等級 × 每級加成)。起測值 7 取自舊原型各食材 BaseProduceTime 的平均。")]
+		[Tooltip("每條產線產出 1 個的基礎秒數（> 0，產線模型，企劃書 3.1）：冰箱速度 0 級時的值。實際間隔 = 此值 / (1 + 等級 × 每級加成)。")]
 		[Min(0.01f)]
-		[SerializeField] private float _produceIntervalSeconds = 7f;
+		[SerializeField] private float _produceIntervalSeconds = 30f;
 
 		[Tooltip("每升一級冰箱速度（付費升級 fridge_speed，0 起算）的加速比例（≥ 0）。0.05 = 每級 +5%。")]
 		[Min(0f)]
 		[SerializeField] private float _speedBonusPerLevel = 0.05f;
+
+		[Tooltip("每次玩家輸入讓每條正在倒數的產線剩餘時間 −N 秒（≥ 0，不受速度倍率影響；企劃書 3.1）。超過當前格剩餘時間的部分會帶到下一格。")]
+		[Min(0f)]
+		[SerializeField] private float _tapSeconds = 1f;
+
+		[Tooltip("輸入統計保存的最近輸入時間筆數（≥ 1），用於「最近 60 秒輸入次數」與之後的防作弊分析。須大於 60 秒內可能的最多輸入次數（例：8 次/秒 × 60 = 480），否則統計會被截斷；這些時間戳會寫入存檔，故須保持有上限。")]
+		[Min(1)]
+		[SerializeField] private int _recentTapCapacity = 600;
 
 		[Tooltip("冰箱初始格數（> 0）。讀檔時 fridge_capacity <= 0 以此補值。必須能被欄數整除。")]
 		[Min(1)]

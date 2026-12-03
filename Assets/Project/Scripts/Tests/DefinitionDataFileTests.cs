@@ -179,5 +179,19 @@ namespace Kitchen.Core.Tests
 
 			CollectionAssert.IsEmpty(missing, $"name_key without a string in {StringsPath}: " + string.Join(", ", missing));
 		}
+
+		[TestCase("vegetable")]
+		[TestCase("protein")]
+		[TestCase("seasoning")]
+		[TestCase("fruit")]
+		public void EveryIngredientType_CanBeProducedByCategorySlot(string type)
+		{
+			// 冰箱類別格（企劃書 3.1）以食材類型過濾池；M0 起始池的每個類型都必須至少有一種食材，否則該類別格會停產
+			var selector = new Kitchen.Core.Fridge.UniformIngredientSelector(_ingredients, new Kitchen.Core.Services.SystemRandomSource(1));
+			var request = new Kitchen.Core.Fridge.FridgeProductionRequest(Kitchen.Core.Fridge.FridgeLineKind.Category, 0, type);
+
+			Assert.IsTrue(selector.CanProduce(request), $"No ingredient in {IngredientsPath} has type '{type}'.");
+			Assert.IsTrue(FindIngredient(selector.Select(request)).HasCategory(type));
+		}
 	}
 }

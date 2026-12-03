@@ -12,8 +12,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 19aae1317627d83488d4c3cb191e7fcb, type: 3}
   m_Name: GameConfig
   m_EditorClassIdentifier: Game.View::Kitchen.Data.GameConfig
-  _produceIntervalSeconds: 7
+  _produceIntervalSeconds: 30
   _speedBonusPerLevel: 0.05
+  _tapSeconds: 1
+  _recentTapCapacity: 600
   _initialSlotCount: 12
   _slotColumns: 3
   _defaultNickname: Chef
