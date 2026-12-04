@@ -2,7 +2,11 @@ using System;
 
 namespace Kitchen.Core.Data
 {
-	/// <summary>InventoryChanged 事件 payload（技術文件 3.2）：ingredientId、新數量。</summary>
+	/// <summary>
+	/// [已淘汰 / 待移除] InventoryChanged 事件 payload（技術文件 3.2 舊 v0.8 契約）：ingredientId、新數量。
+	/// v1.0 起由 <see cref="FridgeSlotChangedPayload"/>（FridgeSlotChanged）取代；此型別已無頻道使用，
+	/// 暫予保留以免斷參考，確認無外部依賴後於後續里程碑移除。
+	/// </summary>
 	public readonly struct InventoryChangedPayload
 	{
 		// Constructor

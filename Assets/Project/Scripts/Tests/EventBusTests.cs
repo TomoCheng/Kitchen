@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using Kitchen.Core.Data;
 using Kitchen.Core.Events;
+using Kitchen.Core.Fridge;
 using NUnit.Framework;
 
 namespace Kitchen.Core.Tests
@@ -11,6 +12,9 @@ namespace Kitchen.Core.Tests
 	// 因此訂閱回呼內只記錄資料，斷言一律寫在 Publish 之後。
 	public class EventBusTests
 	{
+		// 技術文件 3.2 v1.0 的 M1 子集（9 條已接線）+ 待 M2/M3 對齊（8 條）= 17 條頻道。
+		private const int ExpectedChannelCount = 17;
+
 		[SetUp]
 		public void SetUp()
 		{
@@ -44,6 +48,9 @@ namespace Kitchen.Core.Tests
 			return new DishRecord("tomato_egg_stirfry", DishRoutes.Sour, "S", 4,
 				new DishAffix("sour_ingredient_bonus", 0.124f), "Chef_Lin", 1782541920L, 0.93f);
 		}
+
+		/// <summary>IngredientGenerated 的 payload 是 FridgeProduction；此 helper 產一個帶指定食材 id 的產出。</summary>
+		private static FridgeProduction Prod(string ingredientId) => new FridgeProduction(FridgeLineKind.Normal, 0, ingredientId);
 
 		private static IEnumerable<FieldInfo> ChannelFields()
 		{
@@ -79,6 +86,137 @@ namespace Kitchen.Core.Tests
 
 		// ---- 每個頻道發布/接收 ----
 
+		// --- M1 子集 ---
+
+		[Test]
+		public void InputTapped_Publish_InvokesSubscriber()
+		{
+			int calls = 0;
+			EventBus.InputTapped.Subscribe(() => calls++);
+
+			EventBus.InputTapped.Publish();
+
+			Assert.AreEqual(1, calls);
+		}
+
+		[Test]
+		public void FridgeSlotChanged_Publish_DeliversPayload()
+		{
+			var received = Capture(EventBus.FridgeSlotChanged);
+
+			EventBus.FridgeSlotChanged.Publish(new FridgeSlotChangedPayload(2, "tomato", FridgeSlotChangeReason.Produced));
+			EventBus.FridgeSlotChanged.Publish(new FridgeSlotChangedPayload(2, null, FridgeSlotChangeReason.Taken));
+
+			Assert.AreEqual(2, received.Count);
+			Assert.AreEqual(2, received[0].SlotIndex);
+			Assert.AreEqual("tomato", received[0].IngredientId);
+			Assert.AreEqual(FridgeSlotChangeReason.Produced, received[0].Reason);
+			Assert.IsNull(received[1].IngredientId, "null ingredientId = 空格。");
+			Assert.AreEqual(FridgeSlotChangeReason.Taken, received[1].Reason);
+		}
+
+		[Test]
+		public void IngredientGenerated_Publish_DeliversFridgeProduction()
+		{
+			var received = Capture(EventBus.IngredientGenerated);
+			var production = new FridgeProduction(FridgeLineKind.Category, 3, "onion");
+
+			EventBus.IngredientGenerated.Publish(production);
+
+			Assert.AreEqual(1, received.Count);
+			Assert.AreEqual(production, received[0]);
+			Assert.AreEqual(FridgeLineKind.Category, received[0].Line);
+			Assert.AreEqual(3, received[0].SlotIndex);
+			Assert.AreEqual("onion", received[0].IngredientId);
+		}
+
+		[Test]
+		public void FridgeLineStateChanged_Publish_DeliversPayload()
+		{
+			var received = Capture(EventBus.FridgeLineStateChanged);
+
+			EventBus.FridgeLineStateChanged.Publish(new FridgeLineStateChangedPayload(FridgeLineKind.Normal, FridgeLineStatus.Counting, 0));
+			EventBus.FridgeLineStateChanged.Publish(new FridgeLineStateChangedPayload(FridgeLineKind.Category, FridgeLineStatus.Full, FridgeLineStateChangedPayload.NoCountdownSlot));
+
+			Assert.AreEqual(2, received.Count);
+			Assert.AreEqual(FridgeLineKind.Normal, received[0].Line);
+			Assert.AreEqual(FridgeLineStatus.Counting, received[0].Status);
+			Assert.AreEqual(0, received[0].CountdownSlotIndex);
+			Assert.AreEqual(FridgeLineStatus.Full, received[1].Status);
+			Assert.AreEqual(-1, received[1].CountdownSlotIndex);
+		}
+
+		[Test]
+		public void IngredientTaken_Publish_DeliversPayload()
+		{
+			var received = Capture(EventBus.IngredientTaken);
+
+			EventBus.IngredientTaken.Publish(new IngredientTakenPayload(IngredientTakenSource.FridgeSlot, 1, "egg", IngredientTaker.Manual));
+			EventBus.IngredientTaken.Publish(new IngredientTakenPayload(IngredientTakenSource.Plate, IngredientTakenPayload.NoSlot, "lemon", IngredientTaker.Order));
+
+			Assert.AreEqual(2, received.Count);
+			Assert.AreEqual(IngredientTakenSource.FridgeSlot, received[0].Source);
+			Assert.AreEqual(1, received[0].SlotIndex);
+			Assert.AreEqual("egg", received[0].IngredientId);
+			Assert.AreEqual(IngredientTaker.Manual, received[0].Taker);
+			Assert.AreEqual(IngredientTakenSource.Plate, received[1].Source);
+			Assert.AreEqual(-1, received[1].SlotIndex);
+			Assert.AreEqual(IngredientTaker.Order, received[1].Taker);
+		}
+
+		[Test]
+		public void PotAreaModeChanged_Publish_DeliversEveryMode()
+		{
+			var received = Capture(EventBus.PotAreaModeChanged);
+			var modes = (PotAreaMode[])Enum.GetValues(typeof(PotAreaMode));
+
+			foreach (PotAreaMode mode in modes)
+			{
+				EventBus.PotAreaModeChanged.Publish(mode);
+			}
+
+			CollectionAssert.AreEqual(modes, received);
+		}
+
+		[Test]
+		public void PrepAreaChanged_Publish_DeliversPayload()
+		{
+			var received = Capture(EventBus.PrepAreaChanged);
+
+			EventBus.PrepAreaChanged.Publish(new PrepAreaChangedPayload(new[] { "egg", "lemon" }));
+			EventBus.PrepAreaChanged.Publish(new PrepAreaChangedPayload(new string[0]));
+
+			Assert.AreEqual(2, received.Count);
+			CollectionAssert.AreEqual(new[] { "egg", "lemon" }, received[0].PlateContents);
+			Assert.AreEqual(0, received[1].PlateContents.Count, "空碟子 = 空清單。");
+		}
+
+		[Test]
+		public void IngredientDiscarded_Publish_DeliversPayload()
+		{
+			var received = Capture(EventBus.IngredientDiscarded);
+
+			EventBus.IngredientDiscarded.Publish(new IngredientDiscardedPayload("tomato", IngredientDiscardSource.Pot, 3));
+
+			Assert.AreEqual(1, received.Count);
+			Assert.AreEqual("tomato", received[0].IngredientId);
+			Assert.AreEqual(IngredientDiscardSource.Pot, received[0].Source);
+			Assert.AreEqual(3, received[0].Compensation);
+		}
+
+		[Test]
+		public void EarlyCookRequested_Publish_InvokesSubscriber()
+		{
+			int calls = 0;
+			EventBus.EarlyCookRequested.Subscribe(() => calls++);
+
+			EventBus.EarlyCookRequested.Publish();
+
+			Assert.AreEqual(1, calls);
+		}
+
+		// --- 待 M2/M3 對齊（仍須可發布/接收）---
+
 		[Test]
 		public void GoldChanged_Publish_DeliversPayload()
 		{
@@ -89,28 +227,6 @@ namespace Kitchen.Core.Tests
 			Assert.AreEqual(1, received.Count);
 			Assert.AreEqual(480L, received[0].NewValue);
 			Assert.AreEqual(-20L, received[0].Delta);
-		}
-
-		[Test]
-		public void InventoryChanged_Publish_DeliversPayload()
-		{
-			var received = Capture(EventBus.InventoryChanged);
-
-			EventBus.InventoryChanged.Publish(new InventoryChangedPayload("tomato", 4));
-
-			Assert.AreEqual(1, received.Count);
-			Assert.AreEqual("tomato", received[0].IngredientId);
-			Assert.AreEqual(4, received[0].NewCount);
-		}
-
-		[Test]
-		public void IngredientGenerated_Publish_DeliversPayload()
-		{
-			var received = Capture(EventBus.IngredientGenerated);
-
-			EventBus.IngredientGenerated.Publish("egg");
-
-			CollectionAssert.AreEqual(new[] { "egg" }, received);
 		}
 
 		[Test]
@@ -137,17 +253,6 @@ namespace Kitchen.Core.Tests
 			}
 
 			CollectionAssert.AreEqual(states, received);
-		}
-
-		[Test]
-		public void EarlyCookRequested_Publish_InvokesSubscriber()
-		{
-			int calls = 0;
-			EventBus.EarlyCookRequested.Subscribe(() => calls++);
-
-			EventBus.EarlyCookRequested.Publish();
-
-			Assert.AreEqual(1, calls);
 		}
 
 		[Test]
@@ -212,10 +317,10 @@ namespace Kitchen.Core.Tests
 		public void Publish_MultipleSubscribers_AllReceiveInSubscriptionOrder()
 		{
 			var order = new List<string>();
-			EventBus.IngredientGenerated.Subscribe(id => order.Add("a:" + id));
-			EventBus.IngredientGenerated.Subscribe(id => order.Add("b:" + id));
+			EventBus.IngredientGenerated.Subscribe(p => order.Add("a:" + p.IngredientId));
+			EventBus.IngredientGenerated.Subscribe(p => order.Add("b:" + p.IngredientId));
 
-			EventBus.IngredientGenerated.Publish("salt");
+			EventBus.IngredientGenerated.Publish(Prod("salt"));
 
 			CollectionAssert.AreEqual(new[] { "a:salt", "b:salt" }, order);
 		}
@@ -227,6 +332,7 @@ namespace Kitchen.Core.Tests
 
 			Assert.DoesNotThrow(() => EventBus.GoldChanged.Publish(new GoldChangedPayload(0, 0)));
 			Assert.DoesNotThrow(() => EventBus.ModifiersChanged.Publish());
+			Assert.DoesNotThrow(() => EventBus.InputTapped.Publish());
 			Assert.IsEmpty(errors);
 		}
 
@@ -242,12 +348,12 @@ namespace Kitchen.Core.Tests
 		[Test]
 		public void Subscribe_SameHandlerTwice_ReceivesOnce()
 		{
-			var received = new List<string>();
-			Action<string> handler = received.Add;
+			var received = new List<FridgeProduction>();
+			Action<FridgeProduction> handler = received.Add;
 
 			EventBus.IngredientGenerated.Subscribe(handler);
 			EventBus.IngredientGenerated.Subscribe(handler);
-			EventBus.IngredientGenerated.Publish("egg");
+			EventBus.IngredientGenerated.Publish(Prod("egg"));
 
 			Assert.AreEqual(1, EventBus.IngredientGenerated.SubscriberCount);
 			Assert.AreEqual(1, received.Count);
@@ -256,12 +362,12 @@ namespace Kitchen.Core.Tests
 		[Test]
 		public void Unsubscribe_StopsDelivery()
 		{
-			var received = new List<string>();
-			Action<string> handler = received.Add;
+			var received = new List<FridgeProduction>();
+			Action<FridgeProduction> handler = received.Add;
 			EventBus.IngredientGenerated.Subscribe(handler);
 
 			EventBus.IngredientGenerated.Unsubscribe(handler);
-			EventBus.IngredientGenerated.Publish("egg");
+			EventBus.IngredientGenerated.Publish(Prod("egg"));
 
 			Assert.IsEmpty(received);
 			Assert.AreEqual(0, EventBus.IngredientGenerated.SubscriberCount);
@@ -283,14 +389,14 @@ namespace Kitchen.Core.Tests
 		[Test]
 		public void Unsubscribe_OnlyRemovesThatHandler()
 		{
-			var a = new List<string>();
-			var b = new List<string>();
-			Action<string> handlerA = a.Add;
+			var a = new List<FridgeProduction>();
+			var b = new List<FridgeProduction>();
+			Action<FridgeProduction> handlerA = a.Add;
 			EventBus.IngredientGenerated.Subscribe(handlerA);
 			EventBus.IngredientGenerated.Subscribe(b.Add);
 
 			EventBus.IngredientGenerated.Unsubscribe(handlerA);
-			EventBus.IngredientGenerated.Publish("egg");
+			EventBus.IngredientGenerated.Publish(Prod("egg"));
 
 			Assert.IsEmpty(a);
 			Assert.AreEqual(1, b.Count);
@@ -344,6 +450,25 @@ namespace Kitchen.Core.Tests
 			Assert.AreEqual(1, calls);
 			Assert.AreEqual(1, errors.Count);
 			StringAssert.Contains("'EarlyCookRequested'", errors[0]);
+		}
+
+		[Test]
+		public void SameChannelReentry_InputTapped_NotDispatched_AndReported()
+		{
+			// InputTapped 可能被高頻發布；重入（例如訂閱者因輸入又觸發一次輸入）必須被擋下。
+			var errors = CaptureErrors();
+			int calls = 0;
+			EventBus.InputTapped.Subscribe(() =>
+			{
+				calls++;
+				EventBus.InputTapped.Publish();
+			});
+
+			EventBus.InputTapped.Publish();
+
+			Assert.AreEqual(1, calls);
+			Assert.AreEqual(1, errors.Count);
+			StringAssert.Contains("'InputTapped'", errors[0]);
 		}
 
 		[Test]
@@ -437,6 +562,27 @@ namespace Kitchen.Core.Tests
 			Assert.IsFalse(EventBus.GoldChanged.IsDispatching);
 		}
 
+		[Test]
+		public void CrossChannelNested_FridgeFlow_InputTappedThenGeneratedThenLineState()
+		{
+			// 代表性的 M1 冰箱流程：一次輸入 → 產出事件 → 產線狀態事件，跨頻道巢狀應全部派發、不報錯。
+			var errors = CaptureErrors();
+			var order = new List<string>();
+			EventBus.InputTapped.Subscribe(() =>
+			{
+				order.Add("tap");
+				EventBus.IngredientGenerated.Publish(new FridgeProduction(FridgeLineKind.Normal, 0, "tomato"));
+				EventBus.FridgeLineStateChanged.Publish(new FridgeLineStateChangedPayload(FridgeLineKind.Normal, FridgeLineStatus.Counting, 1));
+			});
+			EventBus.IngredientGenerated.Subscribe(p => order.Add("gen:" + p.IngredientId));
+			EventBus.FridgeLineStateChanged.Subscribe(p => order.Add("line:" + p.Status));
+
+			EventBus.InputTapped.Publish();
+
+			CollectionAssert.AreEqual(new[] { "tap", "gen:tomato", "line:Counting" }, order);
+			Assert.IsEmpty(errors);
+		}
+
 		// ---- 派發中取消 / 新增訂閱（快照語意） ----
 
 		[Test]
@@ -463,7 +609,7 @@ namespace Kitchen.Core.Tests
 			var errors = CaptureErrors();
 			int selfCalls = 0;
 			int otherCalls = 0;
-			Action<string> self = null;
+			Action<FridgeProduction> self = null;
 			self = _ =>
 			{
 				selfCalls++;
@@ -472,8 +618,8 @@ namespace Kitchen.Core.Tests
 			EventBus.IngredientGenerated.Subscribe(self);
 			EventBus.IngredientGenerated.Subscribe(_ => otherCalls++);
 
-			EventBus.IngredientGenerated.Publish("egg");
-			EventBus.IngredientGenerated.Publish("egg");
+			EventBus.IngredientGenerated.Publish(Prod("egg"));
+			EventBus.IngredientGenerated.Publish(Prod("egg"));
 
 			Assert.AreEqual(1, selfCalls);
 			Assert.AreEqual(2, otherCalls);
@@ -600,7 +746,7 @@ namespace Kitchen.Core.Tests
 		{
 			// 防新增頻道漏掉：EventBus 上每個頻道欄位都必須已註冊，且 ResetAll 後無殘留訂閱
 			var fields = new List<FieldInfo>(ChannelFields());
-			Assert.AreEqual(11, fields.Count, "Technical spec 3.2 defines 11 events; update this count together with the spec.");
+			Assert.AreEqual(ExpectedChannelCount, fields.Count, "Technical spec 3.2 v1.0 M1 subset: update ExpectedChannelCount together with the channel list.");
 			Assert.AreEqual(fields.Count, EventBus.Channels.Count, "Every channel field must be registered (created via Register).");
 
 			foreach (FieldInfo field in fields)
@@ -632,6 +778,29 @@ namespace Kitchen.Core.Tests
 				var channel = (EventChannelBase)field.GetValue(null);
 				Assert.AreEqual(field.Name, channel.Name);
 				Assert.IsTrue(names.Add(channel.Name), $"Duplicate channel name '{channel.Name}'.");
+			}
+		}
+
+		[Test]
+		public void M1Channels_AreAllRegistered()
+		{
+			// 技術文件 3.2 v1.0 的 M1 子集（9 條）必須存在且已註冊。
+			var m1 = new EventChannelBase[]
+			{
+				EventBus.InputTapped,
+				EventBus.FridgeSlotChanged,
+				EventBus.IngredientGenerated,
+				EventBus.FridgeLineStateChanged,
+				EventBus.IngredientTaken,
+				EventBus.PotAreaModeChanged,
+				EventBus.PrepAreaChanged,
+				EventBus.IngredientDiscarded,
+				EventBus.EarlyCookRequested,
+			};
+
+			foreach (EventChannelBase channel in m1)
+			{
+				CollectionAssert.Contains(EventBus.Channels, channel, channel.Name);
 			}
 		}
 	}

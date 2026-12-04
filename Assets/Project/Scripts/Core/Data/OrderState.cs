@@ -1,6 +1,9 @@
 namespace Kitchen.Core.Data
 {
-	/// <summary>生產鏈訂單狀態（技術文件 3.2 OrderStateChanged、5.3）。</summary>
+	/// <summary>
+	/// 生產鏈訂單狀態（技術文件 3.2 OrderStateChanged、5.3）。
+	/// [待 M2] 此為舊 v0.8 列舉；v1.0 契約的狀態更豐富（含等待中的食材），待訂單系於 M2 實作時對齊。
+	/// </summary>
 	public enum OrderState
 	{
 		/// <summary>閒置：沒有進行中的訂單。</summary>

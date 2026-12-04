@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Kitchen.Core.Data;
+using Kitchen.Core.Fridge;
 using NUnit.Framework;
 
 namespace Kitchen.Core.Tests
@@ -165,6 +166,7 @@ namespace Kitchen.Core.Tests
 		[Test]
 		public void InventoryChanged_Validates()
 		{
+			// [舊 v0.8] 已被 FridgeSlotChanged 取代、無頻道使用；型別暫予保留，驗證仍成立。
 			var payload = new InventoryChangedPayload("egg", 0);
 			Assert.AreEqual("egg", payload.IngredientId);
 			Assert.AreEqual(0, payload.NewCount);
@@ -172,6 +174,133 @@ namespace Kitchen.Core.Tests
 			Assert.Throws<ArgumentException>(() => new InventoryChangedPayload(null, 1));
 			Assert.Throws<ArgumentException>(() => new InventoryChangedPayload("", 1));
 			Assert.Throws<ArgumentOutOfRangeException>(() => new InventoryChangedPayload("egg", -1));
+		}
+
+		[Test]
+		public void FridgeSlotChanged_Validates()
+		{
+			var payload = new FridgeSlotChangedPayload(2, "tomato", FridgeSlotChangeReason.Produced);
+			Assert.AreEqual(2, payload.SlotIndex);
+			Assert.AreEqual("tomato", payload.IngredientId);
+			Assert.AreEqual(FridgeSlotChangeReason.Produced, payload.Reason);
+
+			// null ingredientId = 空格（合法）
+			Assert.IsNull(new FridgeSlotChangedPayload(0, null, FridgeSlotChangeReason.Taken).IngredientId);
+
+			Assert.Throws<ArgumentOutOfRangeException>(() => new FridgeSlotChangedPayload(-1, "egg", FridgeSlotChangeReason.Produced));
+			Assert.Throws<ArgumentException>(() => new FridgeSlotChangedPayload(0, "  ", FridgeSlotChangeReason.Produced));
+			Assert.Throws<ArgumentOutOfRangeException>(() => new FridgeSlotChangedPayload(0, "egg", (FridgeSlotChangeReason)99));
+		}
+
+		[Test]
+		public void FridgeLineStateChanged_Validates()
+		{
+			// 合法情境 1：Counting + 指向某格（>= 0）
+			var counting = new FridgeLineStateChangedPayload(FridgeLineKind.Category, FridgeLineStatus.Counting, 4);
+			Assert.AreEqual(FridgeLineKind.Category, counting.Line);
+			Assert.AreEqual(FridgeLineStatus.Counting, counting.Status);
+			Assert.AreEqual(4, counting.CountdownSlotIndex);
+
+			// 合法情境 2：非倒數狀態 + -1（無倒數格）
+			var full = new FridgeLineStateChangedPayload(FridgeLineKind.Normal, FridgeLineStatus.Full, FridgeLineStateChangedPayload.NoCountdownSlot);
+			Assert.AreEqual(FridgeLineStatus.Full, full.Status);
+			Assert.AreEqual(-1, full.CountdownSlotIndex);
+
+			Assert.Throws<ArgumentOutOfRangeException>(() => new FridgeLineStateChangedPayload((FridgeLineKind)9, FridgeLineStatus.Counting, 0));
+			Assert.Throws<ArgumentOutOfRangeException>(() => new FridgeLineStateChangedPayload(FridgeLineKind.Normal, (FridgeLineStatus)9, 0));
+			Assert.Throws<ArgumentOutOfRangeException>(() => new FridgeLineStateChangedPayload(FridgeLineKind.Normal, FridgeLineStatus.Counting, -2));
+		}
+
+		[Test]
+		public void FridgeLineStateChanged_CrossValidatesStatusAndSlot()
+		{
+			// Counting 必須指向某格：Counting + (-1) 非法
+			Assert.Throws<ArgumentException>(() =>
+				new FridgeLineStateChangedPayload(FridgeLineKind.Normal, FridgeLineStatus.Counting, FridgeLineStateChangedPayload.NoCountdownSlot));
+
+			// 非倒數狀態不可有倒數格：各非 Counting 狀態 + 正值 slot 皆非法
+			Assert.Throws<ArgumentException>(() =>
+				new FridgeLineStateChangedPayload(FridgeLineKind.Normal, FridgeLineStatus.Full, 0));
+			Assert.Throws<ArgumentException>(() =>
+				new FridgeLineStateChangedPayload(FridgeLineKind.Category, FridgeLineStatus.NoSlots, 2));
+			Assert.Throws<ArgumentException>(() =>
+				new FridgeLineStateChangedPayload(FridgeLineKind.Category, FridgeLineStatus.NoIngredients, 3));
+
+			// 兩個合法情境：Counting + 0、Full + -1
+			Assert.DoesNotThrow(() =>
+				new FridgeLineStateChangedPayload(FridgeLineKind.Normal, FridgeLineStatus.Counting, 0));
+			Assert.DoesNotThrow(() =>
+				new FridgeLineStateChangedPayload(FridgeLineKind.Normal, FridgeLineStatus.Full, FridgeLineStateChangedPayload.NoCountdownSlot));
+		}
+
+		[Test]
+		public void IngredientTaken_Validates()
+		{
+			var fromSlot = new IngredientTakenPayload(IngredientTakenSource.FridgeSlot, 3, "egg", IngredientTaker.Manual);
+			Assert.AreEqual(IngredientTakenSource.FridgeSlot, fromSlot.Source);
+			Assert.AreEqual(3, fromSlot.SlotIndex);
+			Assert.AreEqual("egg", fromSlot.IngredientId);
+			Assert.AreEqual(IngredientTaker.Manual, fromSlot.Taker);
+
+			var fromPlate = new IngredientTakenPayload(IngredientTakenSource.Plate, IngredientTakenPayload.NoSlot, "lemon", IngredientTaker.Order);
+			Assert.AreEqual(-1, fromPlate.SlotIndex);
+
+			Assert.Throws<ArgumentException>(() => new IngredientTakenPayload(IngredientTakenSource.FridgeSlot, 0, " ", IngredientTaker.Manual));
+			// 冰箱格來源需要非負 slotIndex
+			Assert.Throws<ArgumentOutOfRangeException>(() => new IngredientTakenPayload(IngredientTakenSource.FridgeSlot, -1, "egg", IngredientTaker.Manual));
+			// 碟子來源必須用 slotIndex -1
+			Assert.Throws<ArgumentOutOfRangeException>(() => new IngredientTakenPayload(IngredientTakenSource.Plate, 0, "egg", IngredientTaker.Manual));
+			Assert.Throws<ArgumentOutOfRangeException>(() => new IngredientTakenPayload((IngredientTakenSource)9, 0, "egg", IngredientTaker.Manual));
+			Assert.Throws<ArgumentOutOfRangeException>(() => new IngredientTakenPayload(IngredientTakenSource.FridgeSlot, 0, "egg", (IngredientTaker)9));
+		}
+
+		[Test]
+		public void PrepAreaChanged_Validates()
+		{
+			var payload = new PrepAreaChangedPayload(new[] { "egg", "lemon" });
+			CollectionAssert.AreEqual(new[] { "egg", "lemon" }, payload.PlateContents);
+
+			// 空碟子合法
+			Assert.AreEqual(0, new PrepAreaChangedPayload(new string[0]).PlateContents.Count);
+
+			Assert.Throws<ArgumentNullException>(() => new PrepAreaChangedPayload(null));
+			Assert.Throws<ArgumentException>(() => new PrepAreaChangedPayload(new[] { "egg", " " }));
+		}
+
+		[Test]
+		public void PrepAreaChanged_CopiesContents_AndIsReadOnly()
+		{
+			var source = new List<string> { "egg", "lemon" };
+			var payload = new PrepAreaChangedPayload(source);
+
+			source.Add("salt");
+			source[0] = "sugar";
+
+			CollectionAssert.AreEqual(new[] { "egg", "lemon" }, payload.PlateContents);
+			Assert.Throws<NotSupportedException>(() => ((IList<string>)payload.PlateContents).Add("salt"));
+		}
+
+		[Test]
+		public void IngredientDiscarded_Validates()
+		{
+			var payload = new IngredientDiscardedPayload("tomato", IngredientDiscardSource.Pot, 3);
+			Assert.AreEqual("tomato", payload.IngredientId);
+			Assert.AreEqual(IngredientDiscardSource.Pot, payload.Source);
+			Assert.AreEqual(3, payload.Compensation);
+
+			// 0 補償合法
+			Assert.AreEqual(0, new IngredientDiscardedPayload("egg", IngredientDiscardSource.Plate, 0).Compensation);
+
+			Assert.Throws<ArgumentException>(() => new IngredientDiscardedPayload(" ", IngredientDiscardSource.Pot, 1));
+			Assert.Throws<ArgumentOutOfRangeException>(() => new IngredientDiscardedPayload("egg", (IngredientDiscardSource)9, 1));
+			Assert.Throws<ArgumentOutOfRangeException>(() => new IngredientDiscardedPayload("egg", IngredientDiscardSource.Pot, -1));
+		}
+
+		[Test]
+		public void PotAreaMode_HasCookAndPrep()
+		{
+			Assert.AreEqual(PotAreaMode.Cook, default(PotAreaMode));
+			Assert.AreEqual(2, Enum.GetValues(typeof(PotAreaMode)).Length);
 		}
 
 		[Test]
