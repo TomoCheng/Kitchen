@@ -33,7 +33,7 @@
 - 新增的 `.cs`、資料夾、資產，`.meta` 要等 Unity 匯入後自動產生，**agent 不手寫 `.meta`**；commit 前確認 `.meta` 都在。
 - Core 的測試可以先在 repo 外的臨時 .NET 專案跑（core-programmer 建在 scratchpad 的 `coretest/coretest.csproj`，scratchpad 可能被清掉，不存在就重建）。那不是 Unity Mono，最後一定要在 Unity 再跑一次。
 - `git push` 常常很慢（2 分鐘以上），一律放背景執行。
-- 檔案換行是 CRLF。agent 的寫檔工具會把 `\uXXXX` 跳脫序列轉成原始字元，需要跳脫序列時改用 Python 寫入。
+- 檔案換行：repo 內統一 LF（由 `.gitattributes` 的 `* text=auto` 正規化）；Windows 本機可設 `git config core.autocrlf true` 取得 CRLF 工作目錄。agent 的寫檔工具會把 `\uXXXX` 跳脫序列轉成原始字元，需要跳脫序列時改用 Python 寫入。
 - `Assets/_Recovery/` 是 Unity 當機復原場景，**不要 commit**。
 - Unity 版本 6000.3.13f1、URP 17.3、Scripting Backend = Mono、API 相容性 .NET Standard 2.1。Enter Play Mode Options 已勾選但仍會重載 Domain 與 Scene。
 

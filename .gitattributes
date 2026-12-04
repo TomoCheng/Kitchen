@@ -1,0 +1,3 @@
+# 換行正規化:repo 內一律存 LF;Windows 本機工作目錄可用
+# `git config core.autocrlf true` 取得 CRLF。避免不同環境造成整檔空白差異。
+* text=auto
