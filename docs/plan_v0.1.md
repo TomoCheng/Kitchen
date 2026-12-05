@@ -62,7 +62,7 @@ Assets/Project/
 Packages/com.tomo.framework/   submodule（TomoFramework），自動安裝器已含 Newtonsoft
 ```
 
-- 場景 `Kitchen.unity` 的 GameManager `_managerList` 順序：AssetManager → UIManager → WindowManager → IngredientManager → FridgeSlotManager → DefinitionManager → **FridgeStation**（**尚未放進場景**：Step 2 的 commit 不含場景，Step 3 開工前由使用者加入並存檔；2026/12/05 使用者定案：原順序不變，新 manager 接在最後，因此 FridgeStation 在 `Initialize` 就能讀定義資料；舊 FridgeSlotManager 仍不能讀）。之後要讀定義資料的 manager 一律排在 DefinitionManager 之後，並檢查 `DefinitionManager.IsLoaded`。
+- 場景 `Kitchen.unity` 的 GameManager `_managerList` 順序：AssetManager → UIManager → WindowManager → IngredientManager → FridgeSlotManager → DefinitionManager → **FridgeStation**（2026/12/06 已放進場景，GameObject 名 `FridgeStation`，與其他 manager 同掛在 `Kitchen` 物件底下；2026/12/05 使用者定案：原順序不變，新 manager 接在最後，因此 FridgeStation 在 `Initialize` 就能讀定義資料；舊 FridgeSlotManager 仍不能讀）。之後要讀定義資料的 manager 一律排在 DefinitionManager 之後，並檢查 `DefinitionManager.IsLoaded`。
 - `GameConfig.asset`：產線 30 秒、每級加成 0.05、tap 1 秒、最近輸入保存 600 筆、12 格（3 欄）、預設暱稱 Chef、時鐘回調門檻 60 秒（Inspector 下限 1 秒，engine 自選，使用者未表示意見）。
 - 新舊冰箱**暫時並存**：舊流程（`IngredientClient`、`FridgeSlot`、`SO_IngredientList`、`View_Kitchen`）照常運作並各自產出；新 `FridgeStation` 跑 `FridgeState` 並發布 EventBus 事件，尚無 UI（Step 3）。Step 5 移除舊流程。舊程式有「新格子 1.05 倍速」的差一錯誤，新實作不沿用。
 - `Assets/_Recovery/` 早已被舊 commit `08f98f3 temp` 納入版控（非本 M1 工作造成），之後是否移出版控待使用者決定；新的變更仍不要 commit 進去。
@@ -119,7 +119,7 @@ TomoFramework submodule：`5d8e2e5 add newtonsoft-json to auto installer`（遠�
 
 ### 4.3 M1 進度
 - **Step 1（EventBus v1.0 契約，M1 子集）**：完成並 commit `0d336bc`。建立 9 條 M1 頻道（InputTapped / FridgeSlotChanged / IngredientGenerated〔帶 `FridgeProduction`〕/ FridgeLineStateChanged / IngredientTaken / PotAreaModeChanged / PrepAreaChanged / IngredientDiscarded / EarlyCookRequested）；訂單系、DishCompleted、Economy 等 8 條保留並標「待 M2/M3」；移除舊 `InventoryChanged`。code-reviewer 已過。6 個新 payload 的 `.meta` 已於 2026/12/05 由 Unity 產生，Unity Run All 全綠。
-- **Step 2（冰箱 Runtime 接線 + now 時間源，2026/12/05）**：程式完成；Unity 編譯無 error / warning、EditMode Run All 全綠。code-reviewer 兩輪皆通過（建議修已處理）。**`FridgeStation` 尚未放進 `Kitchen.unity`**（先前的 Play 只跑到舊內容），Play 驗證留到 Step 3 開工前：使用者建 GameObject 掛 `FridgeStation`、拖入 `GameConfig`、加到 `_managerList` 最後、Play 看 Console 的 `[FridgeStation]` log 與 ⋮ 選單 Debug 指令，再 Ctrl+S；場景另外 commit。
+- **Step 2（冰箱 Runtime 接線 + now 時間源，2026/12/05）**：程式完成；Unity 編譯無 error / warning、EditMode Run All 全綠。code-reviewer 兩輪皆通過（建議修已處理）。2026/12/06 使用者把 `FridgeStation` 放進 `Kitchen.unity`（`_config` 指向 GameConfig、`_managerList` 第 7 格）並 Play：`Editor.log` 有 `Ready: 12 slots (3 columns), 9 ingredients in pool`、普通產線 Counting（倒數格 0）、類別產線 NoSlots，無 error（初始化順序確認正確）。該次 Play 未滿 30 秒，產出與取料尚未在 Play 中看到（Core 單元測試已涵蓋）；Step 3 有畫面後一併目視。
   - **Core（core-programmer）**：`FridgeState.RestartCountdowns(now, speedLevel)`（時鐘回調時從當下重新倒數；不結算、不產出、不改格子 / offset / 輸入統計）；`ClockRollbackDetector.Check(lastRecordedTime, now, threshold)` → `ClockRollbackCheck { IsRollback, RewindSeconds }`（上次時間 ≤ 0 = 無紀錄；倒退**嚴格大於**門檻才判定；未達門檻也回報倒退秒數）。新增 40 個測試（含 Export → Import 來回）。讀檔時才呼叫（Step 9）。
   - **Config（engine-programmer）**：`GameConfig.ClockRollbackThresholdSeconds`（預設 60，`[Header("Clock")]`）。
   - **Runtime（gameflow-programmer）**：
@@ -188,7 +188,7 @@ TomoFramework submodule：`5d8e2e5 add newtonsoft-json to auto installer`（遠�
 **M1 已啟動；director 的完整執行計畫見 §9。** 目前進度與下一步：
 
 1. ✅ Step 1、Step 2 完成（見 §4.3）。
-2. **Step 3 冰箱 UI（ui-programmer）與 Step 4 全局輸入服務（gameflow-programmer）可平行**。開工前先請使用者把 `FridgeStation` 放進場景並 Play 驗證（見 §4.3），再問使用者 §6.5 的「點擊時機（按下 / 放開）」。Step 3 依 §4.3 的 `FridgeStation` 公開 API 接（3×4、進度條只畫在倒數格、點格取料）；Step 4 發 `InputTapped`（按住自動重複與文字輸入欄不算，技術文件 3.2）。
+2. **Step 3 冰箱 UI（ui-programmer）與 Step 4 全局輸入服務（gameflow-programmer）可平行**。開工前先問使用者 §6.5 的「點擊時機（按下 / 放開）」。Step 3 依 §4.3 的 `FridgeStation` 公開 API 接（3×4、進度條只畫在倒數格、點格取料）；Step 4 發 `InputTapped`（按住自動重複與文字輸入欄不算，技術文件 3.2）。
 3. 之後依 §9：Step 5 移除舊 SO 流程 → Step 6 生產鏈 Core 模型（可與 3–5 平行）→ Step 7 砧板+佇列 → Step 8 鍋子區（烹調/備料/提前烹調/預覽）→ Step 9 存檔 v2+遷移（含時鐘回調接線，見 §6.5）→ Step 10 飛行演出 → Step 11 Pixel Perfect。
 4. 其他待辦：S16 TMP 字型（engine）；M1 尾端 S18 整合驗收（連續 Play 三次無重複 log、測試全綠、不壞檔前置檢查）。
 
@@ -200,7 +200,7 @@ TomoFramework submodule：`5d8e2e5 add newtonsoft-json to auto installer`（遠�
 |---|---|---|
 | v0.1 | 2026/11/12 | 初版：M0 進度、冰箱產線實作摘要、待決事項、下一步 |
 | v0.2 | 2026/12/04 | 分支結構重整（main + M0/M1）；M1 Step 1（EventBus v1.0）commit `0d336bc`；換行定 LF（`.gitattributes`）；時鐘回調定案；新增 §9（director 的 M1 執行計畫） |
-| v0.3 | 2026/12/05 | M1 Step 2 完成（`GameClock`、`FridgeStation`、時鐘回調 Core 零件、GameConfig 門檻）；Step 1 `.meta` 補齊；T18 結案、Q4 延後到類別格；`_managerList` 定案 FridgeStation 排最後（場景尚未加入）；企劃書 v0.9、技術文件 v1.1；§6.5 記錄 Step 3/4/9 注意事項 |
+| v0.3 | 2026/12/05 | M1 Step 2 完成（`GameClock`、`FridgeStation`、時鐘回調 Core 零件、GameConfig 門檻）；Step 1 `.meta` 補齊；T18 結案、Q4 延後到類別格；`_managerList` 新增 FridgeStation（排最後，12/06 放進場景並 Play 確認初始化）；企劃書 v0.9、技術文件 v1.1；§6.5 記錄 Step 3/4/9 注意事項 |
 
 ---
 
