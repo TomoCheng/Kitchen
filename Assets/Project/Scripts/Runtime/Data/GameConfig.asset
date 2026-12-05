@@ -19,3 +19,4 @@ MonoBehaviour:
   _initialSlotCount: 12
   _slotColumns: 3
   _defaultNickname: Chef
+  _clockRollbackThresholdSeconds: 60

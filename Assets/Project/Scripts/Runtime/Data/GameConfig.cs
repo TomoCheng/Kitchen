@@ -10,6 +10,8 @@ namespace Kitchen.Data
 	/// 此 SO 是 View 側資產：Game.Core 不引用本類別，也不依賴 ScriptableObject；
 	/// Core 只透過 <see cref="ToFridgeParams"/>、<see cref="CreateIdentity"/> 等轉換後的純資料使用這些值。
 	/// 調試面板之後改的就是同一份 config，改完重新呼叫轉換方法取得新的 Core 參數即可。
+	/// 時鐘回調門檻（<see cref="ClockRollbackThresholdSeconds"/>；交接計畫 v0.2 §6.1-5 於 2026/12/04 定案）是單一純量，
+	/// 由 Runtime 於讀檔（技術文件 5.7）時直接傳給 Core 的偵測純函式，不另設轉換方法。
 	/// </summary>
 	[CreateAssetMenu(fileName = "GameConfig", menuName = "Kitchen/Game Config")]
 	public sealed class GameConfig : ScriptableObject
@@ -31,6 +33,11 @@ namespace Kitchen.Data
 		public int SlotRows => _slotColumns > 0 ? _initialSlotCount / _slotColumns : 0;
 		/// <summary>暱稱未設定時的預設顯示名稱（5.11 IPlayerIdentity）。</summary>
 		public string DefaultNickname => _defaultNickname;
+		/// <summary>
+		/// 時鐘回調門檻秒數（有限值且 &gt; 0，起測 60）。上次記錄時間比目前時間晚超過此秒數，視為系統時鐘被往回調：
+		/// 產線從當下重新倒數並記防作弊旗標；未超過此值的倒退照常等時間追上（技術文件 5.1、5.7）。
+		/// </summary>
+		public float ClockRollbackThresholdSeconds => _clockRollbackThresholdSeconds;
 
 		// Public
 		/// <summary>
@@ -91,6 +98,10 @@ namespace Kitchen.Data
 			{
 				Debug.LogWarning("[GameConfig] Default nickname must not be empty.", this);
 			}
+			if (!(_clockRollbackThresholdSeconds > 0f) || float.IsInfinity(_clockRollbackThresholdSeconds))
+			{
+				Debug.LogWarning($"[GameConfig] Clock rollback threshold must be a finite number greater than 0 (current: {_clockRollbackThresholdSeconds}).", this);
+			}
 
 			// 基本檢查都通過時，才以 Core 的實際規則補抓極端等級下的溢位 / 下溢，確保執行期 ToFridgeParams 不會失敗；
 			// 基本檢查失敗時上面已警告過，不再讓建構子重複報同一個錯誤
@@ -136,5 +147,10 @@ namespace Kitchen.Data
 		[Header("Player")]
 		[Tooltip("玩家未設定暱稱時的預設顯示名稱（不可空白）。")]
 		[SerializeField] private string _defaultNickname = "Chef";
+
+		[Header("Clock")]
+		[Tooltip("時鐘回調門檻秒數（> 0，起測 60）。讀檔時上次記錄時間比目前時間晚超過此秒數，視為系統時鐘被往回調：產線從當下重新倒數並記防作弊旗標；未超過（≤）此值的倒退照常等時間追上（不產出、不給負進度）。Inspector 下限 1 秒，避免網路校時等微小調整被誤判。")]
+		[Min(1f)]
+		[SerializeField] private float _clockRollbackThresholdSeconds = 60f;
 	}
 }

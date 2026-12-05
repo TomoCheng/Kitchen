@@ -17,13 +17,19 @@ namespace Kitchen.Systems
 	/// 定義資料載入（技術文件 2.3、4.1、4.2）。
 	/// 以 Addressables 把食材 / 菜餚 / 字串表 JSON 載為字串，交給 Core 的 <see cref="DefinitionParser"/> 解析成純資料。
 	/// 載入或解析失敗只記錄錯誤、對應清單維持為空，不讓整個初始化流程中斷。
-	/// 必須排在 GameManager._managerList 中 AssetManager 之後。
+	/// 必須排在 GameManager._managerList 中 AssetManager 之後；讀取定義資料的 manager（例：FridgeStation）必須排在本類別之後，
+	/// 並以 <see cref="IsLoaded"/> 確認載入流程已跑完（未跑完時清單為空，與「載入失敗」無法區分）。
 	/// </summary>
 	public class DefinitionManager : Singleton<DefinitionManager>
 	{
 		// Properties
 		public IReadOnlyList<IngredientData> Ingredients => _ingredients;
 		public IReadOnlyList<DishData> Dishes => _dishes;
+		/// <summary>
+		/// 載入流程已跑完：Initialize 解析完成時為 true（含載入 / 解析失敗而清單為空的情況，錯誤已記錄）。
+		/// 初始化前、載入中、或因物件銷毀而取消時為 false。
+		/// </summary>
+		public bool IsLoaded => _isLoaded;
 
 		// Public
 		public override async UniTask Initialize()
@@ -54,6 +60,8 @@ namespace Kitchen.Systems
 			}
 
 			BuildLookups();
+			// 失敗的清單已在上方維持為空並記錄錯誤；流程跑完即視為已完成載入
+			_isLoaded = true;
 			LogSummary();
 		}
 
@@ -179,6 +187,7 @@ namespace Kitchen.Systems
 
 		private void ClearAll()
 		{
+			_isLoaded = false;
 			_ingredients = Array.Empty<IngredientData>();
 			_dishes = Array.Empty<DishData>();
 			_strings = null;
@@ -264,5 +273,6 @@ namespace Kitchen.Systems
 		private readonly Dictionary<string, IngredientData> _ingredientMap = new Dictionary<string, IngredientData>(StringComparer.Ordinal);
 		private readonly Dictionary<string, DishData> _dishMap = new Dictionary<string, DishData>(StringComparer.Ordinal);
 		private readonly HashSet<string> _warnedMissingKeys = new HashSet<string>(StringComparer.Ordinal);
+		private bool _isLoaded;
 	}
 }

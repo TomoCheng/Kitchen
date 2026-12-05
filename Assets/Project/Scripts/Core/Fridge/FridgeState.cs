@@ -22,6 +22,8 @@ namespace Kitchen.Core.Fridge
 	///   一次可產出多個，但每條產線最多填滿自己的空格。
 	/// - 產線全滿 / 停產時取消倒數；之後恢復時從「當下的有效時間」重新開始，停產期間不累積（閒置時間不折算為產能）。
 	/// - 時間倒退（now 變小）時：E 小於 target，不產出也不給負進度，等時間追上；倒退掉的時間不會被折算為進度。
+	/// - 明顯倒退（系統時鐘被往回調，2026/12/04 定案視為作弊）：由讀檔流程以 <see cref="Services.ClockRollbackDetector"/> 判定，
+	///   判定成立時呼叫 <see cref="RestartCountdowns"/>，捨棄舊時間軸上的倒數進度、從當下重新倒數；未達門檻的小幅倒退維持上一條的行為。
 	/// - Tick / Tap / Take 都會先把產線結算到 now 再動作，因此漏掉幾幀 Tick、或輸入早於本幀 Tick，都不會讓閒置時間變成產能。
 	///
 	/// 輸入順序：點擊格子也是一次輸入（企劃書 3.2：點在 UI 上也算加速）。同一次點擊既取料又加速時，Runtime 必須固定呼叫順序，
@@ -151,7 +153,10 @@ namespace Kitchen.Core.Fridge
 		/// </summary>
 		public int GetCountdownSlot(FridgeLineKind line) => FindTarget(LineSlots(line));
 
-		/// <summary>該產線目前的倒數時間狀態（開始 / 完成時間、時間偏移）。反映最後一次 Tick / Tap / Take 結算後的狀態。</summary>
+		/// <summary>
+		/// 該產線目前的倒數時間狀態（開始 / 完成時間、時間偏移）。
+		/// 反映最後一次改變產線狀態的呼叫之後的狀態：Tick / Tap / Take 結算、Import 匯入、RestartCountdowns 重新倒數。
+		/// </summary>
 		public FridgeLineSnapshot GetLine(FridgeLineKind line)
 		{
 			LineSlots(line);
@@ -336,6 +341,33 @@ namespace Kitchen.Core.Fridge
 				line.Offset = source.TimeOffset;
 			}
 			_ledger.Import(snapshot.TapStats);
+		}
+
+		/// <summary>
+		/// 從當下重新倒數（時鐘回調處理，2026/12/04 定案）：系統時鐘被明顯往回調時，捨棄舊時間軸上的倒數進度。
+		/// 讀檔流程：<see cref="Import"/> → <see cref="Services.ClockRollbackDetector.Check"/> 判定為回調 → 本方法 → 第一次 <see cref="Tick"/>。
+		/// - 不結算經過時間、不產出：舊時間軸上的時間正是要捨棄的，已到期但尚未產出的倒數也一併捨棄。
+		/// - 依格子內容可以倒數的產線：以 now 的有效時間（now + offset）為開始、開始 + 目前等級的時長為完成時間，重新開始；
+		///   倒退前已完成的進度不折算到新倒數。
+		/// - 無法倒數的產線（全滿 / NoSlots / NoIngredients）：原本在倒數者取消倒數（例：倒數中換成無法產出的選擇器後尚未 Tick），
+		///   原本就沒有倒數者維持無倒數；之後恢復時照常從當下的有效時間開始。
+		/// - 不改格子內容、時間偏移與輸入統計（防作弊分析的資料保留原樣；最近輸入時間仍在舊時間軸上，
+		///   晚於 now 的紀錄不計入 <see cref="CountTapsInWindow"/>）。產線狀態與倒數格不變，呼叫端不需另發事件。
+		/// 參數不合法時拋 <see cref="ArgumentOutOfRangeException"/>（狀態不變）。
+		/// </summary>
+		/// <param name="now">目前時間（秒，有限值；回調後時鐘的時間）。</param>
+		/// <param name="speedLevel">fridge_speed 升級等級（≥ 0）。</param>
+		public void RestartCountdowns(double now, int speedLevel)
+		{
+			CheckTime(now);
+			double duration = Duration(speedLevel);
+
+			for (int li = 0; li < _lines.Length; li++)
+			{
+				// 先取消再依格子內容重新判定：可以倒數者從 now 的有效時間開始，否則保持取消（無倒數）
+				_lines[li].Active = false;
+				TryStart((FridgeLineKind)li, now, duration);
+			}
 		}
 
 		// Private

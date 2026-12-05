@@ -21,6 +21,13 @@ namespace Kitchen.Core.Tests
 		private static readonly double D2 = Duration(P, 2);
 		private static readonly double Tap = P.TapSeconds;
 
+		// 時鐘回調測試：Unix 秒量級的起點、往回調 1 小時後的 now、回調門檻（測試夾具值；實際門檻由 Runtime 從 GameConfig 傳入）
+		private const double T0 = 1_700_000_000d;
+		private const double RolledBack = T0 - 3600d;
+		private const double RollbackThreshold = 60d;
+		// Unix 秒量級下的比較容差（double 解析度約 2.4e-7 秒）
+		private const double UnixTol = 1e-6;
+
 		private static string[] Contents(FridgeState fridge) =>
 			Enumerable.Range(0, fridge.SlotCount).Select(fridge.GetContent).ToArray();
 
@@ -78,6 +85,7 @@ namespace Kitchen.Core.Tests
 			Assert.Throws<ArgumentOutOfRangeException>(() => fridge.Tick(now, 0));
 			Assert.Throws<ArgumentOutOfRangeException>(() => fridge.Tap(now, 0));
 			Assert.Throws<ArgumentOutOfRangeException>(() => fridge.Take(0, now, 0));
+			Assert.Throws<ArgumentOutOfRangeException>(() => fridge.RestartCountdowns(now, 0));
 			Assert.Throws<ArgumentOutOfRangeException>(() => fridge.GetRemainingSeconds(N, now));
 			Assert.Throws<ArgumentOutOfRangeException>(() => fridge.GetProgress(N, now));
 			Assert.AreEqual("egg", fridge.GetContent(0), "驗證失敗不得改變狀態");
@@ -91,6 +99,7 @@ namespace Kitchen.Core.Tests
 			Assert.Throws<ArgumentOutOfRangeException>(() => fridge.Tick(0, -1));
 			Assert.Throws<ArgumentOutOfRangeException>(() => fridge.Tap(0, -1));
 			Assert.Throws<ArgumentOutOfRangeException>(() => fridge.Take(0, 0, -1));
+			Assert.Throws<ArgumentOutOfRangeException>(() => fridge.RestartCountdowns(0, -1));
 		}
 
 		[Test]
@@ -1143,6 +1152,287 @@ namespace Kitchen.Core.Tests
 			Assert.AreEqual(100d + D2, fridge.GetLine(N).TargetTime, Tol);
 			Assert.AreEqual(0, fridge.Tick(100 + D2 - 0.25, 2).Count);
 			Assert.AreEqual(1, fridge.Tick(100 + D2, 2).Count);
+		}
+
+		// ---- 時鐘回調：從當下重新倒數（RestartCountdowns，2026/12/04 定案） ----
+
+		[Test]
+		public void RestartCountdowns_MidCountdown_StartsFreshAtNow_EarlierProgressNotCredited()
+		{
+			FridgeState fridge = NewFridge("NNVV");
+			fridge.Tick(T0, 0);
+			Assert.AreEqual(0, fridge.Tick(T0 + 0.75 * D0, 0).Count);
+
+			fridge.RestartCountdowns(RolledBack, 0);
+
+			foreach (FridgeLineKind line in new[] { N, C })
+			{
+				FridgeLineSnapshot state = fridge.GetLine(line);
+				Assert.IsTrue(state.HasCountdown);
+				Assert.AreEqual(RolledBack, state.StartTime);
+				Assert.AreEqual(RolledBack + D0, state.TargetTime, UnixTol);
+				Assert.AreEqual(D0, fridge.GetRemainingSeconds(line, RolledBack), UnixTol);
+				Assert.AreEqual(0d, fridge.GetProgress(line, RolledBack));
+			}
+			CollectionAssert.AreEqual(new string[4], Contents(fridge), "不產出");
+
+			Assert.AreEqual(0, fridge.Tick(RolledBack + 0.25 * D0, 0).Count, "倒退前已完成的 75% 不折算到新倒數");
+			Assert.AreEqual(0, fridge.Tick(RolledBack + D0 - 0.25, 0).Count);
+			CollectionAssert.AreEqual(new[] { (N, 0), (C, 2) },
+				fridge.Tick(RolledBack + D0, 0).Select(p => (p.Line, p.SlotIndex)).ToArray());
+		}
+
+		[Test]
+		public void RestartCountdowns_BeforeFirstTick_StartsAtNow()
+		{
+			FridgeState fridge = NewFridge("NV");
+
+			fridge.RestartCountdowns(RolledBack, 0);
+
+			Assert.AreEqual(RolledBack, fridge.GetLine(N).StartTime);
+			Assert.AreEqual(RolledBack, fridge.GetLine(C).StartTime);
+			Assert.AreEqual(D0, fridge.GetRemainingSeconds(N, RolledBack), UnixTol);
+		}
+
+		[Test]
+		public void RestartCountdowns_DoesNotSettle_OverdueCountdownIsDiscarded()
+		{
+			// 不結算經過時間：舊倒數即使已到期也不產出，到期的時間也不帶到新倒數
+			FridgeState fridge = NewFridge("NN");
+			fridge.Import(Snapshot(Counting(T0, T0 + D0), Idle(), null, null));
+			double now = T0 + 3 * D0;
+
+			fridge.RestartCountdowns(now, 0);
+
+			CollectionAssert.AreEqual(new string[2], Contents(fridge));
+			Assert.AreEqual(now, fridge.GetLine(N).StartTime);
+			Assert.AreEqual(0, fridge.Tick(now, 0).Count, "舊時間軸上已到期的倒數被捨棄");
+			Assert.AreEqual(D0, fridge.GetRemainingSeconds(N, now), UnixTol);
+		}
+
+		[Test]
+		public void RestartCountdowns_FullLine_StaysWithoutCountdown_RestartsFreshWhenSlotFreed()
+		{
+			FridgeState fridge = NewFridge("NNV");
+			fridge.Import(Snapshot(Idle(), Counting(T0, T0 + D0), "egg", "salt", null));
+
+			fridge.RestartCountdowns(RolledBack, 0);
+
+			Assert.IsFalse(fridge.GetLine(N).HasCountdown);
+			Assert.AreEqual(FridgeLineStatus.Full, fridge.GetLineStatus(N));
+			Assert.IsTrue(fridge.GetLine(C).HasCountdown, "另一條產線照常重新倒數");
+			Assert.AreEqual(RolledBack, fridge.GetLine(C).StartTime);
+
+			fridge.Take(0, RolledBack + 10, 0);
+
+			Assert.AreEqual(RolledBack + 10, fridge.GetLine(N).StartTime, "空出格子後從當下的有效時間開始");
+			Assert.AreEqual(D0, fridge.GetRemainingSeconds(N, RolledBack + 10), UnixTol);
+		}
+
+		[Test]
+		public void RestartCountdowns_NoSlotsAndNoIngredients_StayWithoutCountdown_OffsetKept()
+		{
+			// 普通格產線沒有格子（NoSlots）；類別格產線目標格 1 的類別沒有食材（NoIngredients）
+			FridgeState fridge = NewFridge("VX");
+			fridge.Import(Snapshot(Idle(offset: 3), Idle(offset: 2), "tomato", null));
+
+			fridge.RestartCountdowns(RolledBack, 0);
+
+			Assert.AreEqual(FridgeLineStatus.NoSlots, fridge.GetLineStatus(N));
+			Assert.AreEqual(FridgeLineStatus.NoIngredients, fridge.GetLineStatus(C));
+			Assert.IsFalse(fridge.GetLine(N).HasCountdown);
+			Assert.IsFalse(fridge.GetLine(C).HasCountdown);
+			Assert.AreEqual(3d, fridge.GetLine(N).TimeOffset);
+			Assert.AreEqual(2d, fridge.GetLine(C).TimeOffset);
+			Assert.AreEqual(0, fridge.Tick(RolledBack + 10 * D0, 0).Count);
+		}
+
+		[Test]
+		public void RestartCountdowns_CountingLineThatCanNoLongerProduce_IsCancelled()
+		{
+			// 倒數中換成無法產出的選擇器（尚未 Tick）：重新判定後不倒數
+			FridgeState fridge = NewFridge("NV");
+			fridge.Tick(T0, 0);
+			fridge.Selector = new UniformIngredientSelector(new IngredientData[0], new SequenceRandom(0));
+
+			fridge.RestartCountdowns(RolledBack, 0);
+
+			Assert.IsFalse(fridge.GetLine(N).HasCountdown);
+			Assert.IsFalse(fridge.GetLine(C).HasCountdown);
+			Assert.AreEqual(0d, fridge.GetRemainingSeconds(N, RolledBack));
+		}
+
+		[Test]
+		public void RestartCountdowns_KeepsOffset_StartsAtEffectiveTime()
+		{
+			FridgeState fridge = NewFridge("NNN");
+			fridge.Import(Snapshot(Counting(T0, T0 + D0, offset: 5), Idle(), null, null, null));
+
+			fridge.RestartCountdowns(RolledBack, 0);
+
+			FridgeLineSnapshot state = fridge.GetLine(N);
+			Assert.AreEqual(5d, state.TimeOffset, "offset 不變");
+			Assert.AreEqual(RolledBack + 5, state.StartTime, "開始 = now + offset");
+			Assert.AreEqual(RolledBack + 5 + D0, state.TargetTime, UnixTol);
+			Assert.AreEqual(D0, fridge.GetRemainingSeconds(N, RolledBack), UnixTol);
+			Assert.AreEqual(0, fridge.Tick(RolledBack + D0 - 0.25, 0).Count);
+			Assert.AreEqual(1, fridge.Tick(RolledBack + D0, 0).Count);
+		}
+
+		[Test]
+		public void RestartCountdowns_UsesSpeedLevelDuration()
+		{
+			FridgeState fridge = NewFridge("NN");
+			fridge.Tick(T0, 0);
+
+			fridge.RestartCountdowns(RolledBack, 2);
+
+			Assert.AreEqual(RolledBack + D2, fridge.GetLine(N).TargetTime, UnixTol);
+			Assert.AreEqual(0, fridge.Tick(RolledBack + D2 - 0.25, 2).Count);
+			Assert.AreEqual(1, fridge.Tick(RolledBack + D2, 2).Count);
+		}
+
+		[Test]
+		public void RestartCountdowns_ThenTapAndCarryContinueNormally()
+		{
+			FridgeState fridge = NewFridge("NNN");
+			fridge.Tick(T0, 0);
+			fridge.RestartCountdowns(RolledBack, 0);
+
+			fridge.Tap(RolledBack + 1, 0);
+			Assert.AreEqual(D0 - 1 - Tap, fridge.GetRemainingSeconds(N, RolledBack + 1), UnixTol);
+
+			double now = RolledBack + D0 - Tap + 0.25;
+			Assert.AreEqual(1, fridge.Tick(now, 0).Count);
+			Assert.AreEqual(RolledBack + D0, fridge.GetLine(N).StartTime, UnixTol, "下一格從上一格的完成時間接續");
+			Assert.AreEqual(D0 - 0.25, fridge.GetRemainingSeconds(N, now), UnixTol, "超出的 0.25 秒帶到下一格");
+		}
+
+		[Test]
+		public void RestartCountdowns_DoesNotChangeContentsOffsetsOrTapStats()
+		{
+			FridgeState fridge = NewFridge("NNNV");
+			fridge.Tick(T0, 0);
+			fridge.Tick(T0 + D0, 0); // 普通格 0、類別格 3 各產出 1 個（類別格產線因此全滿）
+			fridge.Tap(T0 + D0 + 1, 0);
+			fridge.Tap(T0 + D0 + 2, 0);
+			string[] contents = Contents(fridge);
+			long taps = fridge.TotalTaps;
+			double reduced = fridge.TotalReducedSeconds;
+			double[] recent = fridge.GetRecentTapTimes().ToArray();
+			double offsetN = fridge.GetLine(N).TimeOffset;
+			double offsetC = fridge.GetLine(C).TimeOffset;
+
+			fridge.RestartCountdowns(RolledBack, 0);
+
+			CollectionAssert.AreEqual(contents, Contents(fridge));
+			Assert.AreEqual(taps, fridge.TotalTaps);
+			Assert.AreEqual(reduced, fridge.TotalReducedSeconds);
+			CollectionAssert.AreEqual(recent, fridge.GetRecentTapTimes());
+			Assert.AreEqual(offsetN, fridge.GetLine(N).TimeOffset);
+			Assert.AreEqual(offsetC, fridge.GetLine(C).TimeOffset);
+			Assert.AreEqual(0, fridge.CountTapsInWindow(RolledBack, 60), "舊時間軸上的輸入晚於 now，不計入時間窗");
+		}
+
+		[Test]
+		public void RestartCountdowns_InvalidArguments_Throw_StateUnchanged()
+		{
+			FridgeState fridge = NewFridge("NN");
+			fridge.Tick(T0, 0);
+			FridgeLineSnapshot before = fridge.GetLine(N);
+
+			Assert.Throws<ArgumentOutOfRangeException>(() => fridge.RestartCountdowns(double.NaN, 0));
+			Assert.Throws<ArgumentOutOfRangeException>(() => fridge.RestartCountdowns(double.NegativeInfinity, 0));
+			Assert.Throws<ArgumentOutOfRangeException>(() => fridge.RestartCountdowns(RolledBack, -1));
+
+			FridgeLineSnapshot after = fridge.GetLine(N);
+			Assert.IsTrue(after.HasCountdown);
+			Assert.AreEqual(before.StartTime, after.StartTime);
+			Assert.AreEqual(before.TargetTime, after.TargetTime);
+		}
+
+		[Test]
+		public void RestartCountdowns_ExportImport_RoundTrip_ProducesAtNewTarget()
+		{
+			// Step 9 讀檔後的下一次存檔寫進去的就是重新倒數後的時間軸：快照建構子須接受這組值，匯入後在新 target 照常產出
+			FridgeState source = NewFridge("NNNV");
+			source.Import(Snapshot(Counting(T0, T0 + D0, offset: 5), Idle(offset: 2), null, null, null, "tomato"));
+			source.RestartCountdowns(RolledBack, 0);
+
+			FridgeSnapshot snapshot = source.Export();
+			FridgeState restored = NewFridge("NNNV");
+			restored.Import(snapshot);
+
+			FridgeLineSnapshot normal = restored.GetLine(N);
+			Assert.IsTrue(normal.HasCountdown);
+			Assert.AreEqual(RolledBack + 5, normal.StartTime);
+			Assert.AreEqual(RolledBack + 5 + D0, normal.TargetTime, UnixTol);
+			Assert.AreEqual(5d, normal.TimeOffset);
+			FridgeLineSnapshot category = restored.GetLine(C);
+			Assert.IsFalse(category.HasCountdown, "全滿的類別格產線匯出為無倒數");
+			Assert.AreEqual(2d, category.TimeOffset);
+			CollectionAssert.AreEqual(Contents(source), Contents(restored));
+
+			Assert.AreEqual(0, restored.Tick(RolledBack + D0 - 0.25, 0).Count);
+			CollectionAssert.AreEqual(new[] { (N, 0) },
+				restored.Tick(RolledBack + D0, 0).Select(p => (p.Line, p.SlotIndex)).ToArray(), "有效時間 = now + offset 5 到達新 target");
+		}
+
+		// ---- 讀檔流程（Step 9 預計）：Import → 回調偵測 → 判定為回調時重新倒數 → 第一次 Tick ----
+
+		private static IReadOnlyList<FridgeProduction> Load(FridgeState fridge, FridgeSnapshot snapshot, double lastActive, double now,
+			out ClockRollbackCheck check)
+		{
+			fridge.Import(snapshot);
+			check = ClockRollbackDetector.Check(lastActive, now, RollbackThreshold);
+			if (check.IsRollback) fridge.RestartCountdowns(now, 0);
+			return fridge.Tick(now, 0);
+		}
+
+		/// <summary>存檔時倒數已完成 75%（倒數 [T0, T0 + D0]），回傳 (快照, 存檔時間)。</summary>
+		private static (FridgeSnapshot Snapshot, double SaveTime) SaveMidCountdown()
+		{
+			FridgeState source = NewFridge("NNNN");
+			source.Tick(T0, 0);
+			double saveTime = T0 + 0.75 * D0;
+			source.Tick(saveTime, 0);
+			return (source.Export(), saveTime);
+		}
+
+		[Test]
+		public void LoadFlow_ClockRolledBack_RestartsFromNow()
+		{
+			(FridgeSnapshot snapshot, double saveTime) = SaveMidCountdown();
+			double now = saveTime - 3600;
+			FridgeState fridge = NewFridge("NNNN");
+
+			IReadOnlyList<FridgeProduction> produced = Load(fridge, snapshot, saveTime, now, out ClockRollbackCheck check);
+
+			Assert.IsTrue(check.IsRollback);
+			Assert.AreEqual(3600d, check.RewindSeconds, UnixTol);
+			Assert.AreEqual(0, produced.Count);
+			Assert.AreEqual(D0, fridge.GetRemainingSeconds(N, now), UnixTol, "從當下重新倒數，存檔前的 75% 進度捨棄");
+			Assert.AreEqual(0, fridge.Tick(now + D0 - 0.25, 0).Count);
+			Assert.AreEqual(1, fridge.Tick(now + D0, 0).Count);
+		}
+
+		[Test]
+		public void LoadFlow_RewindAtThreshold_KeepsWaitingForTimeToCatchUp()
+		{
+			// 倒退剛好等於門檻：不判定為回調，維持既有行為（開始時間不變，等時間追上）
+			(FridgeSnapshot snapshot, double saveTime) = SaveMidCountdown();
+			double now = saveTime - RollbackThreshold;
+			FridgeState fridge = NewFridge("NNNN");
+
+			IReadOnlyList<FridgeProduction> produced = Load(fridge, snapshot, saveTime, now, out ClockRollbackCheck check);
+
+			Assert.IsFalse(check.IsRollback);
+			Assert.AreEqual(RollbackThreshold, check.RewindSeconds, UnixTol);
+			Assert.AreEqual(0, produced.Count);
+			Assert.AreEqual(T0, fridge.GetLine(N).StartTime, "開始時間不變");
+			Assert.AreEqual(T0 + D0 - now, fridge.GetRemainingSeconds(N, now), UnixTol);
+			Assert.AreEqual(0, fridge.Tick(T0 + D0 - 0.25, 0).Count);
+			Assert.AreEqual(1, fridge.Tick(T0 + D0, 0).Count);
 		}
 
 		// ---- 速度變更與輸入同時 ----
