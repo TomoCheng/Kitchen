@@ -1,0 +1,68 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bbb281ee3bf0b054c82ac2347e9e782c, type: 3}
+  m_Name: Ingredient_Icon
+  m_EditorClassIdentifier: Unity.Addressables.Editor::UnityEditor.AddressableAssets.Settings.AddressableAssetGroup
+  m_GroupName: Ingredient_Icon
+  m_GUID: f10c6206e9f3eb3479137d4e6d12e89e
+  m_SerializeEntries:
+  - m_GUID: 02a9a068f390ea24c8fe939fae17e3f3
+    m_Address: S_Ingredient_Chili
+    m_ReadOnly: 0
+    m_SerializedLabels: []
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 3e6f73f29ed384445b567e5335bb0795
+    m_Address: S_Ingredient_Egg
+    m_ReadOnly: 0
+    m_SerializedLabels: []
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 429ea58d1567841419178358fe967a11
+    m_Address: S_Ingredient_Tomato
+    m_ReadOnly: 0
+    m_SerializedLabels: []
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 43af5f4019fbb014eb533f6947b221ed
+    m_Address: S_Ingredient_BitterMelon
+    m_ReadOnly: 0
+    m_SerializedLabels: []
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: 6becf596f10895b4b8668eb53654ad7b
+    m_Address: S_Ingredient_Onion
+    m_ReadOnly: 0
+    m_SerializedLabels: []
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: b99956138e0f17646bea291a3348197f
+    m_Address: S_Ingredient_Lemon
+    m_ReadOnly: 0
+    m_SerializedLabels: []
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: d67ce09d4f2a43b429ba1206b38f7426
+    m_Address: S_Ingredient_SoySauce
+    m_ReadOnly: 0
+    m_SerializedLabels: []
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: e13f5fae44fdf2549a40fe403af4035e
+    m_Address: S_Ingredient_Sugar
+    m_ReadOnly: 0
+    m_SerializedLabels: []
+    FlaggedDuringContentUpdateRestriction: 0
+  - m_GUID: f3cdd1cd6ffb4f34d8ef2b04f2dd2053
+    m_Address: S_Ingredient_Salt
+    m_ReadOnly: 0
+    m_SerializedLabels: []
+    FlaggedDuringContentUpdateRestriction: 0
+  m_ReadOnly: 0
+  m_Settings: {fileID: 11400000, guid: 6fec4986cf91f494ea09a28795125b24, type: 2}
+  m_SchemaSet:
+    m_Schemas:
+    - {fileID: 11400000, guid: 417e39536298d0a4d835e3a7e84bd33e, type: 2}
+    - {fileID: 11400000, guid: 7c3fad1002eaf754fae9a4d1d59d16b7, type: 2}

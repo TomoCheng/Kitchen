@@ -15,7 +15,8 @@ namespace Kitchen.UI
         // Protected
         protected override void OnTick()
         {
-            _image_Fill.fillAmount = Mathf.Clamp01(_progressValue / _maxValue);
+            // maxValue 為 0 時（例：尚未 SetValue 就 Tick）避免 0/0 = NaN 寫進 fillAmount（同 Unit_Bar）
+            _image_Fill.fillAmount = (_maxValue > 0f) ? Mathf.Clamp01(_progressValue / _maxValue) : 0f;
         }
 
         // Serialized properties

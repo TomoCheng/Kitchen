@@ -5,6 +5,7 @@
         "Game.Core",
         "Tomo.Framework.Runtime",
         "UniTask",
+        "Unity.InputSystem",
         "Unity.TextMeshPro",
         "UnityEngine.UI"
     ],

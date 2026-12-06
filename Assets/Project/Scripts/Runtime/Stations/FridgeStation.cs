@@ -17,7 +17,7 @@ namespace Kitchen.Stations
 	/// 冰箱站（技術文件 5.1、3.2）：持有 Core 的 <see cref="FridgeState"/>，以 <see cref="GameClock.Now"/> 驅動，並依 Core 的回傳結果發布冰箱事件。
 	/// 規則全部在 Core，本類別只負責「何時呼叫、以哪個 now 呼叫、呼叫後發布什麼」。
 	///
-	/// 場景設定：放在 GameManager._managerList 的最後一個（DefinitionManager 之後），GameConfig 由 Inspector 指定。
+	/// 場景設定：在 GameManager._managerList 中排在 DefinitionManager 之後（初始化時要取食材池），GameConfig 由 Inspector 指定。
 	///
 	/// 生命週期（<see cref="StationPhase"/>）：Uninitialized →（Initialize 成功）Ready；設定錯誤時 → Disabled（記錄錯誤、停用元件，不中斷整個初始化）。
 	///
@@ -39,10 +39,12 @@ namespace Kitchen.Stations
 	/// - 初始化結尾先 Tick 一次（倒數立即開始；Step 9 讀檔時即結算離線產出），再發布一次兩條產線的狀態。
 	///   注意：View 於所有 manager 初始化後才建立，收不到這一次，建立時應以查詢 API 取初始狀態。
 	///
-	/// 輸入時機約束（待使用者決定，Step 3/4 開工前）：「先 Take、再 Tap」只在兩者落在同一幀時成立。
-	/// UGUI 的 Button.onClick 在放開（pointer up）時觸發；若 Step 4 的輸入服務在滑鼠按下（pointer down）時就發 InputTapped，
-	/// 同一次點擊會變成「先 Tap、幾幀後才 Take」（點在全滿的冰箱上時，這一下對冰箱無效）。
-	/// 可行方向：格子改以 IPointerDownHandler 在按下時取料，或輸入服務在放開時才發 InputTapped——尚未定案，本類別不預設任一種。
+	/// 輸入時機（已定案 2026/12/06，技術文件 3.2）：按下就算。輸入服務（Step 4）在鍵盤任意鍵、滑鼠左 / 右 / 中鍵按下的那一幀發 InputTapped
+	/// （不等放開；滾輪與滑鼠側鍵不算；點在 UI 上也算），冰箱格以 IPointerDownHandler 在按下時取料（不用放開才觸發的 Button.onClick）。
+	/// 按下那一幀的實際順序：輸入服務的 Update（<see cref="InputTapService.ExecutionOrder"/> −1000）發 InputTapped，本站只記數
+	/// → EventSystem 的 Update 處理 pointer down，冰箱格呼叫 <see cref="TryTake"/>（Take）→ 本站 LateUpdate 才 Tap。
+	/// 因此同一下點擊在同一幀「先 Take、再 Tap」，且兩者用同一個 now（收到 InputTapped 早於 Take，但 Tap 延到 LateUpdate，不受影響）。
+	/// 前提：Input System 以 dynamic update 處理事件（預設）；若改成 fixed update，按下與 Update 可能落在不同幀，上述保證不成立。
 	///
 	/// 重入（EventBus 禁止在派發中再發布同名事件）：本類別的事件一律先排入佇列、再依序發布。
 	/// 在本站任一冰箱事件的回呼內呼叫 <see cref="TryTake"/> 是安全的：取用與回傳值照常立即生效（同步），
