@@ -55,18 +55,19 @@ Assets/Project/
    │  └─ Services/    IPlayerIdentity、LocalPlayerIdentity、IRandomSource、SystemRandomSource、ClockRollbackDetector / ClockRollbackCheck
    ├─ Tests/     Game.Core.Tests.asmdef（EditMode）
    ├─ Runtime/   Game.View.asmdef（引用 Core、TomoFramework、UniTask、TMP、UGUI、Unity.InputSystem）
-   │  ├─ Data/        GameConfig（SO）、舊 SO_IngredientList / Ingredient / IngredientClient / FridgeSlot（待移除，Step 5）
+   │  ├─ Data/        GameConfig（SO）（舊 SO_IngredientList / Ingredient / IngredientClient / FridgeSlot 已於 Step 5 移除）
    │  ├─ Stations/    FridgeStation（新冰箱站 manager，M1 Step 2）
-   │  ├─ System/      GameManager、DefinitionManager（含 IsLoaded）、CoreBootstrap、GameClock（now 時間源）、InputTapService（全局輸入，Step 4）、舊 IngredientManager / FridgeSlotManager、WindowManager
+   │  ├─ System/      GameManager、DefinitionManager（含 IsLoaded）、CoreBootstrap、GameClock（now 時間源）、InputTapService（全局輸入，Step 4）、WindowManager（舊 IngredientManager / FridgeSlotManager 已於 Step 5 移除）
    │  └─ UI/          View_Kitchen（Initialize 驅動冰箱）、Unit_Fridge / Unit_FridgeSlot（新冰箱畫面，讀 FridgeStation，Step 3）、IngredientIconCache（食材圖示載入快取）、Unit_Bar / Unit_Timer / Unit_Progress
    └─ Editor/    Game.Editor.asmdef（Editor only）、PlaceholderIngredientIconGenerator（選單 Tools/Kitchen/Generate Placeholder Ingredient Icons）
-Art/Sprites/Ingredients/Placeholder/   9 張食材佔位圖（工具產生，Addressables 群組 Ingredient_Icon，address S_Ingredient_<Name>）
+Art/Sprites/Ingredients/Icon/   食材圖示：9 張佔位圖（工具產生）+ 舊 Fish/Meat/Shrimp（改名 S_Ingredient_*，尚無對應食材資料）；Addressables 群組 Ingredient_Icon，address = 檔名 S_Ingredient_<Name>
+Addressables 群組：Data（ingredients / dishes / zh-Hant）、Ingredient_Icon（食材圖示）、UI（View_Kitchen、Unit_FridgeSlot，preload 標籤，預設群組；原名 Ingredient_FridgeSlot）
 Packages/com.tomo.framework/   submodule（TomoFramework），自動安裝器已含 Newtonsoft
 ```
 
-- 場景 `Kitchen.unity` 的 GameManager `_managerList` 順序：AssetManager → UIManager → WindowManager → IngredientManager → FridgeSlotManager → DefinitionManager → **FridgeStation** → **InputTapService**（2026/12/06 使用者加入，第 8 格；沒列入 `_managerList` 就不會初始化、也不會發送）（FridgeStation 2026/12/06 已放進場景，GameObject 名 `FridgeStation`，與其他 manager 同掛在 `Kitchen` 物件底下；2026/12/05 使用者定案：原順序不變，新 manager 接在最後，因此 FridgeStation 在 `Initialize` 就能讀定義資料；舊 FridgeSlotManager 仍不能讀）。之後要讀定義資料的 manager 一律排在 DefinitionManager 之後，並檢查 `DefinitionManager.IsLoaded`。
+- 場景 `Kitchen.unity` 的 GameManager `_managerList` 順序：AssetManager → UIManager → WindowManager → DefinitionManager → **FridgeStation** → **InputTapService**（共 6 格；2026/12/06 Step 5 移除 IngredientManager、FridgeSlotManager 物件與兩格）。FridgeStation、InputTapService 都掛在 `Kitchen` 物件底下；InputTapService 沒列入 `_managerList` 就不會初始化、也不會發送。2026/12/05 使用者定案：新 manager 接在最後，因此 FridgeStation 在 `Initialize` 就能讀定義資料。之後要讀定義資料的 manager 一律排在 DefinitionManager 之後，並檢查 `DefinitionManager.IsLoaded`。
 - `GameConfig.asset`：產線 30 秒、每級加成 0.05、tap 1 秒、最近輸入保存 600 筆、12 格（3 欄）、預設暱稱 Chef、時鐘回調門檻 60 秒（Inspector 下限 1 秒，engine 自選，使用者未表示意見）。
-- 新舊冰箱**暫時並存**：舊流程（`IngredientManager`、`FridgeSlotManager`、`IngredientClient`、`FridgeSlot`、`SO_IngredientList`）仍在背景照跑，但畫面已不顯示（Step 3 起冰箱畫面改讀 `FridgeStation`）。Step 5 移除舊流程。舊程式有「新格子 1.05 倍速」的差一錯誤，新實作不沿用。
+- 舊 SO 冰箱流程（`IngredientManager`、`FridgeSlotManager`、`Ingredient`、`IngredientClient`、`FridgeSlot`、`SO_IngredientList`）已於 2026/12/06 Step 5 移除；冰箱只剩 `FridgeStation` + 新 UI。（舊程式有「新格子 1.05 倍速」的差一錯誤，新實作不沿用。）
 - `Assets/_Recovery/` 早已被舊 commit `08f98f3 temp` 納入版控（非本 M1 工作造成），之後是否移出版控待使用者決定；新的變更仍不要 commit 進去。
 
 ---
@@ -87,8 +88,8 @@ Packages/com.tomo.framework/   submodule（TomoFramework），自動安裝器已
 | S11b | GameConfig | 完成 |
 | S12 | DefinitionManager 載入定義資料、CoreBootstrap（EventBus 重置 + ErrorReporter） | 完成；Play 時印得出 9 食材 + 3 菜 |
 | S13a | 冰箱產線 Core（`FridgeState`，時間戳 + time_offset 模型） | **完成並 commit（`d8a58e6`）** |
-| S13b / S14 | 冰箱 Runtime 接線 + UI（換掉舊冰箱流程） | 未開始（技術文件已把它列入 M1） |
-| S15 | 移除舊 SO_IngredientList 流程 | 未開始（等 S13b/S14） |
+| S13b / S14 | 冰箱 Runtime 接線 + UI（換掉舊冰箱流程） | 完成（M1 Step 2–4，2026/12/05–06） |
+| S15 | 移除舊 SO_IngredientList 流程 | 完成（M1 Step 5，2026/12/06） |
 | S16 | TMP 預設字型改 Fusion Pixel 12px（D8 已同意放 M0） | 未開始 |
 | S17 | Pixel Perfect 設定（PPU 16、Upscale RT） | 延到 M1（D5） |
 | S18 | 整合驗收 | 未開始 |
@@ -135,6 +136,13 @@ TomoFramework submodule：`5d8e2e5 add newtonsoft-json to auto installer`（遠�
   - **UI（ui-programmer）**：`View_Kitchen.Initialize` 建冰箱、`Update` 驅動 Tick；`Unit_Fridge` 依 `SlotCount` / `SlotColumns` 生成格子（程式設定 FixedColumnCount、UpperLeft、Horizontal），訂閱 `FridgeSlotChanged` / `FridgeLineStateChanged`，建立時以查詢 API 拉全部狀態，進度每幀輪詢只畫在倒數格；`Unit_FridgeSlot` 實作 `IPointerDownHandler`（只認左鍵、空格不呼叫 `TryTake`）；`IngredientIconCache`（食材 id → `IngredientData.Sprite` → `AssetManager.LoadAsset<Sprite>`，同 address 只載一次、多格可同時等待、失敗負快取只警告一次、Dispose 釋放）；`Unit_Timer` 修 0/0。
   - **輸入（gameflow-programmer）**：`InputTapService`（`Singleton<T>`，`[DefaultExecutionOrder(-1000)]`）每幀輪詢 `Keyboard.allKeys` 與滑鼠左 / 右 / 中鍵的 `wasPressedThisFrame`，每個按下發一次 `InputTapped`；文字輸入欄有焦點時鍵盤不算；不訂閱委派，連續 Play 無殘留；Inspector `_logTaps` 除錯開關。
   - **engine-programmer**：`Game.View.asmdef` 加 `Unity.InputSystem`；Editor 工具 `PlaceholderIngredientIconGenerator`（見 §6.5）。
+- Step 3/4 commit `daa0cd9`。
+- **Step 5（移除舊 SO 冰箱流程 + 食材圖示統一，2026/12/06）**：使用者決定一起做，並把原本的圖示設計改成新規範（技術文件 4.1）。
+  - 場景（主 session 直接改 YAML，使用者授權）：刪 `IngredientManager`、`FridgeSlotManager` 物件，`_managerList` 剩 6 格。
+  - gameflow：刪 `Runtime/System/IngredientManager.cs`、`FridgeSlotManager.cs`。engine：刪 `Runtime/Data/Ingredient.cs`、`IngredientClient.cs`、`FridgeSlot.cs`、`ScriptableObject/SO_IngredientList.*`（`Runtime/Data/` 只剩 GameConfig）。
+  - 美術 / Addressables（engine，`git mv` 保留 GUID）：`Ingredients/Placeholder/` → `Ingredients/Icon/`；舊 `S_FridgeSlot_{Fish,Meat,Shrimp}` → `Icon/S_Ingredient_{Fish,Meat,Shrimp}` 並移入群組 `Ingredient_Icon`（12 筆）；群組 `Ingredient_FridgeSlot` → `UI`（2 筆 preload prefab，仍為預設群組）；刪空資料夾 `FridgeSlot/`、`ChoppingBoard/`、`Chopped/`；佔位圖工具輸出改到 `Icon/`。
+  - 留下的小事（未處理）：`Core/Data/FridgeParams.cs:10` 註解仍提到已刪的 `IngredientClient`（歷史說明，core 資料夾）；`FridgeStation.cs` 約 543 行「Step 2 沒有 UI」註解已過時；`GameManager` 迴圈未檢查 `_managerList` 空元素（某格 null 會讓後續 manager 與 View 都不初始化）；`Assets/_Recovery/0.unity` 引用已刪腳本與 SO（是否移出版控待使用者決定；若移除，另開 commit `git rm -r Assets/_Recovery Assets/_Recovery.meta` 並在 `.gitignore` 加 `/[Aa]ssets/_Recovery/`）；Addressables 預設群組現為 `UI`，之後勾選 Addressable 卻未指定群組的資產會進 UI，新增資產時留意；`Prefabs/UI/Unit/Unit_Fridge .prefab` 檔名副檔名前多一個空格。
+  - 使用者 2026/12/06 決定：`Assets/_Recovery/` 移出版控（`git rm --cached`，本機檔保留）並加入 `.gitignore`；建置場景清單改為只有 `Assets/Project/Scenes/Kitchen.unity`（原本指向已不存在的 `Assets/Scenes/SampleScene.unity`；engine-programmer）；CLAUDE.md 資料夾對照表補上 `Scripts/Editor/`、`Art/Sprites/`（engine）、`Scenes/`（使用者，授權時主 session）、`Assets/AddressableAssetsData/`、`ProjectSettings/`（engine）。
 - 註：v0.1 列的「尚未 commit」項目（冰箱產線 Core、GameConfig、文件）皆已入庫（`d8a58e6` 等）。
 
 ---
@@ -180,7 +188,7 @@ TomoFramework submodule：`5d8e2e5 add newtonsoft-json to auto installer`（遠�
 - 原則：到各里程碑開工前，只挑出相關的幾題問使用者。
 
 ### 6.5 其他記錄
-- 企劃確認項：食材 `rarity` 全填 1、食材圖示 address `S_Ingredient_<Name>` 都是假設值；9 種新食材都還沒有圖（缺圖顯示佔位色塊）。
+- 企劃確認項：食材 `rarity` 全填 1 是假設值。食材圖示規範已定案（2026/12/06，技術文件 4.1）：每種食材一張圖、`S_Ingredient_<Name>`、`Art/Sprites/Ingredients/Icon/`、群組 `Ingredient_Icon`；9 種新食材目前是工具產生的佔位圖。
 - reviewer 留下的低優先建議：類別格產線最左上空格無食材時整條停住（M0 無類別格，不影響）；`DishRecord` 驗證可收緊（Rank 限 SS–C、Tier 上限）；`ParseStringTable` 可移到 Core；`ResetAll` 後需重接 ErrorReporter（已包在 CoreBootstrap，重新開局也要走同一入口）。
 - Step 2 reviewer 留給後續步驟的事項：
   - **Step 3/4（使用者 2026/12/06 定案：按下就算，技術文件 v1.2 3.2）**：輸入服務在滑鼠按下時發 `InputTapped`（左、右、中鍵皆算，滾輪不算），冰箱格用 `IPointerDownHandler` 在按下時取料。Step 3 改寫既有 `Unit_Fridge` / `Unit_FridgeSlot` 改讀 `FridgeStation`、沿用現有 prefab（使用者 2026/12/06 決定），舊冰箱流程在 Step 5 前於背景照跑但不再顯示。背景：「先 Take、再 Tap」只在同一幀成立。UGUI `Button.onClick` 在放開時觸發；若輸入服務在按下時就發 `InputTapped`，會變成先 Tap、幾幀後才 Take（點在全滿冰箱上時這一下對冰箱無效）。方向：格子用 `IPointerDownHandler` 在按下時取料，或輸入服務在放開時才發。技術文件 3.2 只寫「滑鼠點擊」，未定按下或放開。
@@ -192,7 +200,7 @@ TomoFramework submodule：`5d8e2e5 add newtonsoft-json to auto installer`（遠�
   - **輸入邊界情況（記錄，暫不處理）**：Esc、Alt+Tab 的 Alt、Win 鍵、Steam overlay 的 Shift+Tab 都算一次輸入（日後有暫停選單時再定 Esc）；視窗重新取得焦點時按住的鍵可能多算一次；Editor 點 Game View 取得焦點那一下可能算；JIS 特有鍵（変換等）若不在 Input System `Key` 列舉內則不算；文字焦點只認 `TMP_InputField` / `InputField`；文字焦點判定假設 EventSystem 執行順序為 0（M1 無文字欄，暫不影響）。判定規則可用 `InputTestFixture` 補 PlayMode 測試（選做）。
   - **冰箱 UI 小意見（暫不改）**：`Unit_Bar` 預設停用，若啟用其數字會顯示 0/1（要顯示秒數需 FridgeStation 提供總時長 API，不在 UI 反推）；敲擊造成的進度在畫面上晚一幀（UI 在 Update 讀、冰箱在 LateUpdate Tap）；格子容器 104×140 寫死在 `View_Kitchen.prefab`，M3 擴格前改為隨欄列數調整；`View_Kitchen` 以 `GetComponentInChildren` 取 `Unit_Fridge`，下次改 prefab 時改 `[SerializeField]`；`Unit_Fridge` 若在停用狀態下 Setup、之後從未啟用就被銷毀，Unity 不呼叫 OnDestroy、圖示快取不會 Dispose（目前流程碰不到；之後可改由 View 關閉流程明確 Dispose）。
   - **TomoFramework（框架，非本專案資料夾）**：`UIManager.LoadUI` 以 UniTask `Preserve()` 共用載入中的 task，兩個呼叫者在載入完成前同時 await 會丟 `InvalidOperationException`（與 Step 3 圖示快取修掉的問題同類），需由框架維護者處理。
-  - **食材佔位圖**：使用者 2026/12/06 決定由 engine-programmer 做 Editor 選單工具，一鍵替 `ingredients.json` 的每個 `sprite` address 產生 16×16 佔位圖並註冊 Addressables（正式美術直接覆寫同路徑的 `Placeholder/<address>.png`，GUID 與 entry 保留；若放到別處並註冊同一 address 會造成重複 address）；Editor 工具與 Editor asmdef 歸 engine-programmer（`Assets/Project/Scripts/Editor/`：`Game.Editor.asmdef`、`PlaceholderIngredientIconGenerator.cs`；選單 `Tools/Kitchen/Generate Placeholder Ingredient Icons`；圖放 `Art/Sprites/Ingredients/Placeholder/`、註冊到新群組 `Ingredient_Icon`；顏色依 id 雜湊取 12 色色盤，與食材本身無語意關係）。佔位圖 PPU 比照舊圖用 100（工具常數 `PixelsPerUnit`），**Step 11 切 PPU 16 時要一起改工具常數與已產生圖的匯入設定**。CLAUDE.md 的資料夾對照表尚未列 `Scripts/Editor/`（待使用者決定是否補）。
+  - **食材佔位圖**：使用者 2026/12/06 決定由 engine-programmer 做 Editor 選單工具，一鍵替 `ingredients.json` 的每個 `sprite` address 產生 16×16 佔位圖並註冊 Addressables（正式美術直接覆寫同路徑的 `Icon/<address>.png`，GUID 與 entry 保留；若放到別處並註冊同一 address 會造成重複 address）；Editor 工具與 Editor asmdef 歸 engine-programmer（`Assets/Project/Scripts/Editor/`：`Game.Editor.asmdef`、`PlaceholderIngredientIconGenerator.cs`；選單 `Tools/Kitchen/Generate Placeholder Ingredient Icons`；圖放 `Art/Sprites/Ingredients/Icon/`（12/06 由 `Placeholder/` 改名，與舊三張圖統一）、註冊到群組 `Ingredient_Icon`；顏色依 id 雜湊取 12 色色盤，與食材本身無語意關係）。佔位圖 PPU 比照舊圖用 100（工具常數 `PixelsPerUnit`），**Step 11 切 PPU 16 時要一起改工具常數與已產生圖的匯入設定**。CLAUDE.md 的資料夾對照表尚未列 `Scripts/Editor/`（待使用者決定是否補）。
 
 ---
 
@@ -200,8 +208,8 @@ TomoFramework submodule：`5d8e2e5 add newtonsoft-json to auto installer`（遠�
 
 **M1 已啟動；director 的完整執行計畫見 §9。** 目前進度與下一步：
 
-1. ✅ Step 1–4 完成（見 §4.3）。
-2. 之後依 §9：Step 5 移除舊 SO 流程 → Step 6 生產鏈 Core 模型（可與 3–5 平行）→ Step 7 砧板+佇列 → Step 8 鍋子區（烹調/備料/提前烹調/預覽）→ Step 9 存檔 v2+遷移（含時鐘回調接線，見 §6.5）→ Step 10 飛行演出 → Step 11 Pixel Perfect。
+1. ✅ Step 1–5 完成（見 §4.3）。
+2. 之後依 §9：Step 6 生產鏈 Core 模型（core）→ Step 7 砧板+佇列（開工前先問 §6.5「同一下點擊開始的砧板 / 鍋子工作要不要吃到這一下」） → Step 8 鍋子區（烹調/備料/提前烹調/預覽）→ Step 9 存檔 v2+遷移（含時鐘回調接線，見 §6.5）→ Step 10 飛行演出 → Step 11 Pixel Perfect。
 3. 其他待辦：S16 TMP 字型（engine）；M1 尾端 S18 整合驗收（連續 Play 三次無重複 log、測試全綠、不壞檔前置檢查）。
 
 ---
@@ -213,7 +221,7 @@ TomoFramework submodule：`5d8e2e5 add newtonsoft-json to auto installer`（遠�
 | v0.1 | 2026/11/12 | 初版：M0 進度、冰箱產線實作摘要、待決事項、下一步 |
 | v0.2 | 2026/12/04 | 分支結構重整（main + M0/M1）；M1 Step 1（EventBus v1.0）commit `0d336bc`；換行定 LF（`.gitattributes`）；時鐘回調定案；新增 §9（director 的 M1 執行計畫） |
 | v0.3 | 2026/12/05 | M1 Step 2 完成（`GameClock`、`FridgeStation`、時鐘回調 Core 零件、GameConfig 門檻）；Step 1 `.meta` 補齊；T18 結案、Q4 延後到類別格；`_managerList` 新增 FridgeStation（排最後，12/06 放進場景並 Play 確認初始化）；企劃書 v0.9、技術文件 v1.1；§6.5 記錄 Step 3/4/9 注意事項 |
-| v0.4 | 2026/12/06 | M1 Step 3（冰箱 UI，改寫既有元件讀 `FridgeStation`）、Step 4（`InputTapService`）完成並經使用者 Play 驗收；點擊按下就算、滑鼠左右中鍵定案（技術文件 v1.2）；`Game.View` 加 Input System 參照；食材佔位圖 Editor 工具與 9 張佔位圖（群組 `Ingredient_Icon`）；`_managerList` 加 InputTapService（第 8 格）；§6.5 記錄 Step 3/4 審查留給後續的事項 |
+| v0.4 | 2026/12/06 | M1 Step 3（冰箱 UI，改寫既有元件讀 `FridgeStation`）、Step 4（`InputTapService`）完成並經使用者 Play 驗收；點擊按下就算、滑鼠左右中鍵定案（技術文件 v1.2）；`Game.View` 加 Input System 參照；食材佔位圖 Editor 工具與 9 張佔位圖（群組 `Ingredient_Icon`）；`_managerList` 加 InputTapService；§6.5 記錄 Step 3/4 審查留給後續的事項。Step 5 移除舊 SO 冰箱流程（場景 `_managerList` 剩 6 格）；食材圖示統一（`S_Ingredient_<Name>`、`Icon/`、舊群組改名 `UI`，技術文件 4.1） |
 
 ---
 
@@ -227,7 +235,7 @@ TomoFramework submodule：`5d8e2e5 add newtonsoft-json to auto installer`（遠�
 | 2 | 冰箱 Runtime 接線 + now 時間源 | gameflow | 4h | 1 ✅ 已完成（2026/12/05）|
 | 3 | 冰箱 UI（3×4、進度條、點格取料）| ui | 5h | 2 ✅ 已完成（2026/12/06）|
 | 4 | 全局輸入服務 `InputTapped` | gameflow | 2h | 1（可與 3 平行）✅ 已完成（2026/12/06）|
-| 5 | 移除舊 SO 冰箱流程 | eng+gameflow+ui＋使用者（場景）| 2h | 2/3/4 |
+| 5 | 移除舊 SO 冰箱流程 | eng+gameflow+ui＋使用者（場景）| 2h | 2/3/4 ✅ 已完成（2026/12/06，含食材圖示統一）|
 | 6 | 生產鏈 Core 模型（砧板佇列/鍋/備料，純 C#）| core（+eng 補 config）| 5h | 1（可與 2–5 平行）|
 | 7 | 砧板站 + 佇列（Runtime+UI）| gameflow→ui | 5h | 4/6/3 |
 | 8 | 鍋子區：烹調/備料模式、碟子、提前烹調、鍋內加總+懸停預覽 | gameflow→ui | 7h | 7 |

@@ -19,7 +19,8 @@ namespace Kitchen.EditorTools
 	/// <item>已有同 address 的 Addressables entry（任何群組）：整筆略過，不產圖、不改 entry；同 address 有多筆 entry 時另記警告。</item>
 	/// <item>佔位檔路徑已有檔案：不覆蓋圖檔，只補註冊。匯入類型不是 Sprite 時警告且不註冊，修正匯入設定後重跑即可註冊。</item>
 	/// <item>新產生的圖檔套用匯入設定失敗：刪除該檔、不註冊，重跑會重新產生。</item>
-	/// <item>換正式美術：直接覆寫同路徑的 <c>Placeholder/&lt;address&gt;.png</c>（GUID、entry、匯入設定保留）；
+	/// <item>輸出到食材圖示資料夾 <c>Icon/</c>（每種食材一張圖，佔位圖與正式美術共用）。
+	/// 換正式美術：直接覆寫同路徑同名的 <c>Icon/&lt;address&gt;.png</c>（GUID、entry、匯入設定保留）；
 	/// 放到別處並註冊同一 address 會造成重複 address。</item>
 	/// <item>可重複執行（idempotent）：已有 entry 的 address 一律略過，只處理尚未註冊成功的 address。</item>
 	/// </list>
@@ -32,12 +33,13 @@ namespace Kitchen.EditorTools
 		private const string MenuPath = "Tools/Kitchen/Generate Placeholder Ingredient Icons";
 		private const string LogPrefix = "[PlaceholderIcons]";
 		private const string IngredientsJsonPath = "Assets/Project/Data/ingredients.json";
-		private const string OutputFolder = "Assets/Project/Art/Sprites/Ingredients/Placeholder";
+		/// <summary>食材圖示資料夾（佔位圖與正式美術同處，正式美術直接覆寫同名檔）。</summary>
+		private const string OutputFolder = "Assets/Project/Art/Sprites/Ingredients/Icon";
 		/// <summary>食材圖示專用群組；不存在時以預設群組的 schema 為範本建立。</summary>
 		private const string GroupName = "Ingredient_Icon";
 		private const int IconSize = 16;
 		/// <summary>
-		/// 比照既有 S_FridgeSlot_* 圖示的 PPU（目前全專案 100）。
+		/// 比照既有舊圖 S_Ingredient_Fish / Meat / Shrimp（原 S_FridgeSlot_*）的 PPU（目前全專案 100）。
 		/// 技術文件 6.5 的 PPU 16 排在 M1 Step 11 全專案一併切換，屆時同步修改此值。
 		/// </summary>
 		private const float PixelsPerUnit = 100f;
@@ -321,7 +323,7 @@ namespace Kitchen.EditorTools
 			pending.Add(new PendingEntry(address, guid));
 		}
 
-		/// <summary>TextureImporter 設定比照 S_FridgeSlot_*：Sprite (Single)、Point、無壓縮、無 mipmap、Clamp、Full Rect。</summary>
+		/// <summary>TextureImporter 設定比照舊圖 S_Ingredient_Fish / Meat / Shrimp（原 S_FridgeSlot_*）：Sprite (Single)、Point、無壓縮、無 mipmap、Clamp、Full Rect。</summary>
 		private static void ApplyImportSettings(string assetPath)
 		{
 			var importer = AssetImporter.GetAtPath(assetPath) as TextureImporter;

@@ -8,7 +8,7 @@
   - 「**暫依建議(P#)**」:沿用企劃書 v0.8 的標示——使用者尚未決定、正文先依企劃書建議撰寫的細節(P1~P11),**不是定案**;使用者回答後改寫。
   - 「**提案**」:企劃書中尚未採用的方案(6.5 輸入加速天賦、3.1 保底設計方向),本文件只列於 9.2,不寫規格。
   - 「**待確認**」:企劃書未定、本文件實作需要的細節,彙整於 9.2(T#)。
-- **實作現況**:冰箱產線 Core(`Core/Fridge/`、`FridgeParams`、時鐘回調偵測 `ClockRollbackDetector`)已實作,5.1 / 3.3 描述的是實作;事件契約(3.2)M1 子集已建頻道(M1 Step 1),**冰箱事件的 Runtime 發布端已實作**(`Runtime/Stations/FridgeStation`、`now` 時間源 `Runtime/System/GameClock`,M1 Step 2);**冰箱 UI 與全局輸入服務已實作**(`Runtime/UI/Unit/Unit_Fridge`、`Runtime/System/InputTapService`,M1 Step 3/4);其餘發布端與存檔 schema v2(4.3/4.4)**尚未實作**。
+- **實作現況**:冰箱產線 Core(`Core/Fridge/`、`FridgeParams`、時鐘回調偵測 `ClockRollbackDetector`)已實作,5.1 / 3.3 描述的是實作;事件契約(3.2)M1 子集已建頻道(M1 Step 1),**冰箱事件的 Runtime 發布端已實作**(`Runtime/Stations/FridgeStation`、`now` 時間源 `Runtime/System/GameClock`,M1 Step 2);**冰箱 UI 與全局輸入服務已實作**(`Runtime/UI/Unit/Unit_Fridge`、`Runtime/System/InputTapService`,M1 Step 3/4),舊 SO 冰箱流程已移除(M1 Step 5);其餘發布端與存檔 schema v2(4.3/4.4)**尚未實作**。
 
 ## 版本紀錄
 
@@ -25,7 +25,7 @@
 | v0.9 | 2026/11/11 | 同步企劃書 v0.7(冰箱與訂單改版,N1~N13):冰箱改為 12 格庫存 + 普通格/類別格兩條產線(5.1,每個 60 秒、輸入 −1 秒、左上優先、倒數帶進度跟隨、整理格子);**全局加速取代 Q7**(5.2);核心流程改為手動 + 訂單並存(5.3 全面改寫:砧板佇列、懸停預覽、菜餚解鎖、固定口味/指定風味、即時取料、互斥與暫停、自動出售設定、開啟訂單提示、溢出盤);EventBus 契約改版(3.2,新增輸入/取料/解鎖/暫停/自動出售/整理等事件);3.3 新增產線狀態機與指定風味組合生成;食材新增 `type` 欄位(4.1、B.1);DishRecord 加食材組合與來源、存檔 schema 升 v2 並需寫 v1 migration(4.3/4.4);讀檔補值改為格子陣列(5.7);離線改為依產線填滿空格(5.7);經濟改寫(5.8:容量 12、擴格只增容量、類別格以 +100% 產能定價、C 級售價檢查);調試面板新增項(5.10);MoSCoW 與里程碑依企劃書第十章重排(M1 工時待重估);第九章新增 v0.7 決策對照與待確認清單(含 N14) |
 | v1.0 | 2026/11/12 | 同步企劃書 v0.8 並對齊冰箱 Core 實作:產線基礎秒數 60 → **30 秒**;倒數改為時間戳 + `time_offset` 模型、超出時間帶到下一格(T3 結案),5.1 / 3.3 改寫為已實作的 `FridgeState`(`Tick` / `Tap` / `Take` 回傳結果、Core 不讀時鐘、`FridgeTapLedger` 輸入統計、`FridgeSnapshot` 匯出入、`IFridgeIngredientSelector`);保底兩條產線分開(T5 結案,數值於 M4 前以模擬設計);整理只作用於普通格(T16 整理部分結案);T17 結案(自然平衡 + P11 暫依建議);**取消溢出盤與「退回冰箱」**,改為鍋子區烹調/備料模式與碟子(5.3,P1~P8 暫依建議);N14 定案:「達成 / 訂單解鎖」用語、每次訂單解鎖給獎、累積獎勵(P9、P10 暫依建議),圖鑑標記改「手動最佳 / 訂單最佳」;3.2 事件契約改版(備料區、訂單解鎖;移除溢出盤 / 退回);存檔 schema v2 改為快照欄位(每條產線 has_countdown / start / target / offset、依來源的輸入統計)、碟子、鍋子區模式、訂單解鎖紀錄;離線改由快照自然結算(T14 結案);5.8 擴格定價錨點更新;MoSCoW / 里程碑依企劃書 v0.8 第十章;9.2 新增 T18、T19(企劃書與實作的兩處差異)並整理待確認清單 |
 | v1.1 | 2026/12/05 | 同步企劃書 v0.9 與 M1 Step 1–2:**T18 結案**(以實作為準:每條產線各一個 `time_offset`,企劃書 3.1 已改寫);**系統時鐘被往回調定案**(2026/12/04):倒退超過門檻(`GameConfig.ClockRollbackThresholdSeconds`,起測 60 秒)時產線從當下重新倒數並記防作弊旗標,小幅倒退照舊等時間追上,權威判定留給未來伺服器——Core 新增 `FridgeState.RestartCountdowns` 與 `ClockRollbackDetector`(5.1、5.7),讀檔時呼叫(M1 Step 9);第三章「時間來源」補同一幀同一個 `now`;`FridgeTapLedger` 的「生涯累積減少時間」口徑延後到類別格上線時再定(Q4);新增 9.1.3 |
-| v1.2 | 2026/12/06 | 3.2 `InputTapped`:滑鼠點擊以「按下瞬間」計(左、右、中鍵皆算,滾輪不算),會改狀態的 UI 點擊(冰箱格取料)也在按下時生效,確保同一幀先 Take 再 Tap(M1 Step 3/4 前定案);9.1.3 補一列 |
+| v1.2 | 2026/12/06 | 4.1 食材圖示規範(每種食材一張圖、`S_Ingredient_<Name>`、`Art/Sprites/Ingredients/Icon/`、群組 `Ingredient_Icon`、佔位圖工具;舊群組改名 `UI`);3.2 `InputTapped`:滑鼠點擊以「按下瞬間」計(左、右、中鍵皆算,滾輪不算),會改狀態的 UI 點擊(冰箱格取料)也在按下時生效,確保同一幀先 Take 再 Tap(M1 Step 3/4 前定案);9.1.3 補一列 |
 
 ---
 
@@ -335,6 +335,8 @@ public static class KitchenScore { public static long Compute(SaveData save); }
 - **起始食材池 9 種已定案**(企劃書附錄 A):含「純身分/單軸/複合軸」三種角色——**純身分食材**(如蛋,風味全 0)只帶類別供錨定、完全不干擾調味,是 SS 解謎能成立的關鍵零件;此表即 M0 要填進 `Assets/Project/Data/ingredients.json` 的資料。
 - **`name_key` 為在地化 key**(2026/11/09 定案,D3):JSON 不存顯示文字;文字放在字串表 `Assets/Project/Data/strings/zh-Hant.json`(key → 字串),由 View 查表顯示,Core 只處理 key。key 命名:`ingredient.<id>.name`、`dish.<id>.name`。
 - **`sprite` 為 Addressables address**(D2):缺圖時 View 顯示佔位色塊、不得報錯;舊的 Fish/Meat/Shrimp 圖示保留作美術參考。
+  - **食材圖示規範(2026/12/06 定案)**:每種食材**一張圖**(不分冰箱 / 砧板 / 切好等狀態;若日後需要分狀態圖,先改本節資料欄位);檔名與 address 一律 `S_Ingredient_<Name>`,放 `Assets/Project/Art/Sprites/Ingredients/Icon/`,Addressables 群組 `Ingredient_Icon`。缺圖時以 Editor 選單 `Tools/Kitchen/Generate Placeholder Ingredient Icons` 依 `ingredients.json` 產生 16×16 佔位圖並註冊;正式美術**直接覆寫同路徑同名檔**(GUID、entry、匯入設定保留)。舊的 Fish/Meat/Shrimp 已改名 `S_Ingredient_Fish/Meat/Shrimp` 併入同一處(尚無對應食材資料)。舊群組 `Ingredient_FridgeSlot` 改名 `UI`,只放 preload 的 UI prefab。
+  - 已知缺口:目前 View 載入未註冊的 address 時,Addressables 仍會記錄 `InvalidKeyException`(之後若要做到「不得報錯」,需在載入前檢查 address 是否存在)。
 - 辣(spicy)為第五風味軸(Q8 已定案);苦(bitter)為純干擾軸,不屬於任何路線(企劃書 4.2 定案)。
 
 ### 4.2 菜餚 Dish
