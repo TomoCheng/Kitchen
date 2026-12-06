@@ -27,6 +27,10 @@
 - Scripts/Runtime/Stations/、Scripts/Runtime/System/  → gameflow-programmer
 - Scripts/Runtime/UI/、Prefabs/UI/                    → ui-programmer
 - Scripts/Runtime/Fx/、Scripts/Runtime/Data/、Data/（定義資料 JSON）、Art/Fonts/、asmdef 與專案設定 → engine-programmer
+- Scripts/Editor/（Editor 工具與 Game.Editor.asmdef）、Art/Sprites/（匯入設定、佔位圖；正式美術由使用者放入）→ engine-programmer
+- Scenes/ → 使用者在 Unity 操作；使用者授權時由主 session 直接改場景檔
+（以下在專案根目錄）
+- Assets/AddressableAssetsData/（Addressables 群組與設定）、ProjectSettings/ → engine-programmer
 - 只讀不改：director、code-reviewer
 
 某個 agent 發現需要改別人的資料夾時，不要自己動手，回報給主 session 處理。
