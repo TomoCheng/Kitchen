@@ -7,8 +7,7 @@ namespace Kitchen.Core.Data
 	/// 產線模型：普通格產線與類別格產線各自「一次只倒數一格」，每條產線產出 1 個食材需 ProduceIntervalSeconds ÷ 速度倍率 秒；
 	/// 兩條產線共用同一組參數。每次玩家輸入讓每條正在倒數的產線剩餘時間 −TapSeconds（不受速度倍率縮放）。
 	/// 等級 = 付費升級等級（存檔 upgrades 的 fridge_speed，由呼叫端取出傳入），0 起算；新冰箱（0 級）速度恰為 1.0 倍。
-	/// 注意：舊 Runtime 程式（IngredientClient：_level 從 1 起算、倍率 1 + _level × 0.05）有 off-by-one，
-	/// 讓全新格子就有 1.05 倍；本類別刻意不重現該行為。舊的「每產出 N 個升一級」規則已依技術文件移除。
+	/// 0 級倍率恰為 1.0（不採用「等級從 1 起算、全新格子就有 1.05 倍」的差一算法）；「每產出 N 個升一級」的規則已依技術文件移除。
 	/// 建構時保證：任何合法等級（0 ~ int.MaxValue）的倍率皆為有限值、實際間隔（<see cref="EffectiveIntervalSeconds"/>）皆 &gt; 0。
 	/// </summary>
 	public sealed class FridgeParams
