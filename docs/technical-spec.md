@@ -1,7 +1,7 @@
 # 放置廚房 Prototype 技術文件
 
-- 版本:v1.3(對應企劃書 v0.10)
-- 日期:2026/12/07
+- 版本:v1.4(對應企劃書 v0.10)
+- 日期:2026/12/10
 - 定位:本文件把企劃書轉換成「可以動手做」的工程規格,包含資料模型、演算法、實作方式與 13 週里程碑。標示 **[Q?]** 的項目為待決策設計問題,彙整於第九章(含已定案紀錄)。
 - **標示方式(v1.0)**:
   - 取代舊定案者註記「(2026/11/11 改版取代 …)」或「(2026/11/12 改版取代 …)」。
@@ -27,6 +27,7 @@
 | v1.1 | 2026/12/05 | 同步企劃書 v0.9 與 M1 Step 1–2:**T18 結案**(以實作為準:每條產線各一個 `time_offset`,企劃書 3.1 已改寫);**系統時鐘被往回調定案**(2026/12/04):倒退超過門檻(`GameConfig.ClockRollbackThresholdSeconds`,起測 60 秒)時產線從當下重新倒數並記防作弊旗標,小幅倒退照舊等時間追上,權威判定留給未來伺服器——Core 新增 `FridgeState.RestartCountdowns` 與 `ClockRollbackDetector`(5.1、5.7),讀檔時呼叫(M1 Step 9);第三章「時間來源」補同一幀同一個 `now`;`FridgeTapLedger` 的「生涯累積減少時間」口徑延後到類別格上線時再定(Q4);新增 9.1.3 |
 | v1.2 | 2026/12/06 | 4.1 食材圖示規範(每種食材一張圖、`S_Ingredient_<Name>`、`Art/Sprites/Ingredients/Icon/`、群組 `Ingredient_Icon`、佔位圖工具;舊群組改名 `UI`);3.2 `InputTapped`:滑鼠點擊以「按下瞬間」計(左、右、中鍵皆算,滾輪不算),會改狀態的 UI 點擊(冰箱格取料)也在按下時生效,確保同一幀先 Take 再 Tap(M1 Step 3/4 前定案);9.1.3 補一列 |
 | v1.3 | 2026/12/07 | M1 Step 6 前定案(9.1.3):**P1、P2、P7、P8-a 結案**(照建議);提前烹調時開煮當下已在砧板 / 佇列的食材即使鍋先煮完也一律上碟(同刻同時完成時砧板先結算);砧板完成時多出的進度(被動與敲擊)帶到下一份,佇列空則不保留、鍋煮完多出的丟棄;碟子為緊密清單;4.4 `chain_state` 欄位改版(`board_item`、`cooking`、`board_plate_bound`,進度改用工作量單位);同日追加:烹調中碟子不能入鍋、調試面板調小容量 / 改工作量的處理、Step 7 同一下點擊先排入砧板再套用敲擊;5.2 改寫為時間點模型(對齊 Core 實作) |
+| v1.4 | 2026/12/10 | M1 Step 7:字型以 **monospaced** 為準(6.2 表格,原寫 proportional);4.1 新增 UI 字串 key 命名 `ui.<區塊>.<元素>`,並註明 Fusion Pixel 靜態圖集缺半形空白與 `×` |
 
 ---
 
@@ -334,7 +335,7 @@ public static class KitchenScore { public static long Compute(SaveData save); }
   - 類別格的可選類型門檻(**暫依建議 P11**,企劃書 3.1):該類型在**已解鎖食材池中至少 3 種**才可選;起始池中 vegetable(4 種)、seasoning(3 種)可選,protein / fruit 要等擴充。由解鎖類別格的系統檢查,選擇器只負責過濾。
 - **風味值採整數**(理由見 5.4.5,這是刻意的設計決策,不只是實作偷懶)。
 - **起始食材池 9 種已定案**(企劃書附錄 A):含「純身分/單軸/複合軸」三種角色——**純身分食材**(如蛋,風味全 0)只帶類別供錨定、完全不干擾調味,是 SS 解謎能成立的關鍵零件;此表即 M0 要填進 `Assets/Project/Data/ingredients.json` 的資料。
-- **`name_key` 為在地化 key**(2026/11/09 定案,D3):JSON 不存顯示文字;文字放在字串表 `Assets/Project/Data/strings/zh-Hant.json`(key → 字串),由 View 查表顯示,Core 只處理 key。key 命名:`ingredient.<id>.name`、`dish.<id>.name`。
+- **`name_key` 為在地化 key**(2026/11/09 定案,D3):JSON 不存顯示文字;文字放在字串表 `Assets/Project/Data/strings/zh-Hant.json`(key → 字串),由 View 查表顯示,Core 只處理 key。key 命名:`ingredient.<id>.name`、`dish.<id>.name`;UI 文字為 `ui.<區塊>.<元素>`(2026/12/09 M1 Step 7 起,例:`ui.pot.full`「鍋已滿」)。Fusion Pixel 靜態圖集目前沒有半形空白 U+0020 與 `×`,UI 字串與數字格式避免使用(例:份數寫 `3/10`);重烤圖集時是否補 ASCII 32–126 待定。
 - **`sprite` 為 Addressables address**(D2):缺圖時 View 顯示佔位色塊、不得報錯;舊的 Fish/Meat/Shrimp 圖示保留作美術參考。
   - **食材圖示規範(2026/12/06 定案)**:每種食材**一張圖**(不分冰箱 / 砧板 / 切好等狀態;若日後需要分狀態圖,先改本節資料欄位);檔名與 address 一律 `S_Ingredient_<Name>`,放 `Assets/Project/Art/Sprites/Ingredients/Icon/`,Addressables 群組 `Ingredient_Icon`。缺圖時以 Editor 選單 `Tools/Kitchen/Generate Placeholder Ingredient Icons` 依 `ingredients.json` 產生 16×16 佔位圖並註冊;正式美術**直接覆寫同路徑同名檔**(GUID、entry、匯入設定保留)。舊的 Fish/Meat/Shrimp 已改名 `S_Ingredient_Fish/Meat/Shrimp` 併入同一處(尚無對應食材資料)。舊群組 `Ingredient_FridgeSlot` 改名 `UI`,只放 preload 的 UI prefab。
   - 已知缺口:目前 View 載入未註冊的 address 時,Addressables 仍會記錄 `InvalidKeyException`(之後若要做到「不得報錯」,需在載入前檢查 address 是否存在)。
@@ -952,7 +953,7 @@ rank_mult:SS 3.0 / S 2.2 / A 1.6 / B 1.2 / C 1.0(失敗料理固定 5 金)
 |---|---|
 | UI 面板/按鈕 | 引擎內以 9-patch 重繪:奶油底、深藏青描邊、膠囊造型——遵企劃書 9.2 規則,一套 panel 全遊戲共用 |
 | 食材/菜餚圖示 | 免費像素素材包佔位(如 Kenney、itch.io CC0 包),或 16×16 自繪色塊;prototype 階段醜沒關係,尺寸與掛點先定 |
-| 中文像素字型 | **已定案:單一字型 Fusion Pixel 12px(proportional,zh_hant)**,OFL-1.1 個人/企業皆可免費商用、可隨遊戲販售;`LICENSE-OFL` 檔隨專案保存。zpix 商用需另購授權,不採用。TMP 設定見 6.4 |
+| 中文像素字型 | **已定案:單一字型 Fusion Pixel 12px(monospaced,zh_hant;2026/12/10 由 proportional 改為 monospaced,與既有 UI 一致、數字等寬)**,OFL-1.1 個人/企業皆可免費商用、可隨遊戲販售;`LICENSE-OFL` 檔隨專案保存。zpix 商用需另購授權,不採用。TMP 設定見 6.4 |
 | 動畫 | 飛行 = Tween 曲線;切菜/烹調回饋 = 2~3 幀輪播 + 按鍵時的縮放抖動(juice),不畫精緻幀動畫 |
 
 ### 6.3 正式版備忘(不在 prototype 範圍)
