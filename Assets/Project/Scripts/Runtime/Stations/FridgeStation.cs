@@ -540,7 +540,7 @@ namespace Kitchen.Stations
 
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
 		// --- 除錯工具（Editor / 開發版；正式版不含）---
-		// Step 2 沒有 UI：以事件 log 與 Inspector 的 ContextMenu（元件右上角 ⋮ 選單）確認冰箱有在動。
+		// 冰箱 UI 已於 Step 3 完成；這些工具用於不經 UI 檢查冰箱：事件 log 與 Inspector 的 ContextMenu（元件右上角 ⋮ 選單）。
 		// log 訂閱者經 EventBus 收事件（與 UI 相同路徑），因此也能驗證事件確實有發布。
 
 		private void SubscribeDebugLog()
@@ -583,6 +583,10 @@ namespace Kitchen.Stations
 			Debug.Log("[FridgeStation] Debug: published InputTapped (the fridge applies it in the next LateUpdate).", this);
 		}
 
+		// 注意：本指令直接 TryTake，不會先確認生產鏈站（砧板佇列）還能排入（冰箱站刻意不引用生產鏈站，兩站只經 EventBus 溝通；
+		// 冰箱 UI 取料前讀生產鏈站 CanEnqueue 的檢查於 Step 7e 加入，本指令不會有）。生產鏈已達統一上限（「鍋已滿」）時，
+		// 食材照樣離開冰箱、但砧板拒收而遺失。生產鏈站在場景中且已就緒時，才保證以 LogError 記下被拒的食材 id
+		// （在場景中但未就緒時也會盡量記錄；場景中沒有生產鏈站時食材無聲消失）。只在確定還有空間時使用。
 		[ContextMenu("Debug/Take First Filled Slot")]
 		private void DebugTakeFirstFilledSlot()
 		{

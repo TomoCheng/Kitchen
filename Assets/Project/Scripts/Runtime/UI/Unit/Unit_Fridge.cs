@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using Cysharp.Threading.Tasks;
 using Kitchen.Core.Data;
 using Kitchen.Core.Events;
 using Kitchen.Core.Fridge;
@@ -15,7 +14,11 @@ namespace Kitchen.UI
 	/// <list type="bullet">
 	/// <item>格子內容與倒數格位置：建立時以查詢 API 讀一次（冰箱站初始化時發的事件 View 收不到），之後依 FridgeSlotChanged / FridgeLineStateChanged 的事件順序更新。</item>
 	/// <item>倒數進度：不進 Bus，每幀以 GetProgress 輪詢，只畫在倒數格。兩條產線各自處理；倒數格 -1（全滿、停產、M1 的類別格產線 NoSlots）就不畫。</item>
-	/// <item>取料：左鍵按下時以 Manual 呼叫 TryTake；空格或冰箱站未就緒時不呼叫。</item>
+	/// <item>取料：左鍵按下時以 Manual 呼叫 TryTake。依序檢查：只認左鍵（<see cref="Unit_FridgeSlot"/>）、冰箱站未就緒或空格不呼叫、
+	/// 生產鏈站未就緒或已達統一上限（<see cref="ProductionChainStation.CanEnqueue"/> 為 false）不呼叫——取料後砧板拒收會讓食材遺失。
+	/// 生產鏈閘門在按下當下即時讀站台，不用每幀輪詢的快取值。被擋下的這一下仍算敲擊（由輸入服務發 InputTapped，UI 不管）。</item>
+	/// <item>「鍋已滿」外觀（使用者 2026/12/09 定案 D4）：每幀輪詢生產鏈站，已就緒且不能再排入時，有食材的格子整片變暗；只影響顯示。
+	/// 生產鏈站未就緒時不變暗（以 IsReady 區分未就緒與已滿），但取料同樣被擋下。</item>
 	/// </list>
 	/// 由 <see cref="View_Kitchen"/> 驅動：Initialize 時呼叫 <see cref="Setup"/>，每幀呼叫 Tick。
 	/// </summary>
@@ -26,18 +29,21 @@ namespace Kitchen.UI
 		/// 建立格子並開始接收冰箱事件。View 在所有 manager Initialize 之後才建立，此時冰箱站已初始化完成。重複呼叫會重建格子。
 		/// 冰箱站不存在或未就緒（例：GameConfig 未指定而停用）時不建立格子，只記錄一次警告。
 		/// </summary>
-		public void Setup()
+		/// <param name="iconCache">共用的食材圖示快取（由 View_Kitchen 持有並負責 Dispose）。</param>
+		/// <param name="chainStation">生產鏈站（View_Kitchen 取得一次後傳入；場景中沒有時為 null，此時一律不取料）。</param>
+		public void Setup(IngredientIconCache iconCache, ProductionChainStation chainStation)
 		{
 			Unsubscribe();
 			ClearSlots();
 			_isSetup = false;
 			_station = null;
+			_chainStation = chainStation;
+			_iconCache = iconCache;
 
-			if (_unit_FridgeSlot_Prefab == null || _gridLayoutGroup_Slot == null)
-			{
-				Debug.LogError($"[Kitchen.UI] {name} is missing references", this);
-				return;
-			}
+			// 逐欄檢查，一次列出所有缺的欄位
+			bool hasReferences = UIReferenceCheck.IsAssigned(this, _gridLayoutGroup_Slot, nameof(_gridLayoutGroup_Slot));
+			hasReferences &= UIReferenceCheck.IsAssigned(this, _unit_FridgeSlot_Prefab, nameof(_unit_FridgeSlot_Prefab));
+			if (!hasReferences) return;
 
 			FridgeStation station = FridgeStation.Instance;
 			if (station == null || !station.IsReady)
@@ -47,12 +53,15 @@ namespace Kitchen.UI
 					"or disabled by a configuration error such as a missing GameConfig). The fridge shows no slots.", this);
 				return;
 			}
+			if (chainStation == null || !chainStation.IsReady)
+			{
+				// 場景中沒有時框架已在 View 取得 Instance 時記錯；這裡說明對冰箱的影響
+				Debug.LogWarning(
+					$"[Kitchen.UI] {name}: ProductionChainStation is not ready (missing from the scene / GameManager._managerList, " +
+					"or disabled by a configuration error). Fridge ingredients cannot be taken until it is ready.", this);
+			}
 
 			_station = station;
-			if (_iconCache == null)
-			{
-				_iconCache = new IngredientIconCache(this.GetCancellationTokenOnDestroy());
-			}
 
 			// 欄數取自冰箱站（GameConfig），不寫死。
 			// 格索引必須列優先、左上為 0（技術文件 5.1：由左至右、由上而下）：排列方向由程式鎖定，不依賴 prefab 設定，
@@ -64,6 +73,8 @@ namespace Kitchen.UI
 			CreateSlots(station.SlotCount);
 
 			_isSetup = true;
+			// 新格子一律未變暗：依生產鏈現況套用一次
+			UpdateTakeBlocked(true);
 			// 停用中則留到 OnEnable 再訂閱並重讀
 			if (isActiveAndEnabled)
 			{
@@ -94,6 +105,7 @@ namespace Kitchen.UI
 		{
 			if (!IsStationReady()) return;
 
+			UpdateTakeBlocked(false);
 			UpdateCountdownProgress();
 		}
 
@@ -117,9 +129,8 @@ namespace Kitchen.UI
 
 		private void OnDestroy()
 		{
+			// 圖示快取由 View_Kitchen 持有並 Dispose，這裡不處理
 			Unsubscribe();
-			_iconCache?.Dispose();
-			_iconCache = null;
 		}
 
 		private void Subscribe()
@@ -165,15 +176,47 @@ namespace Kitchen.UI
 			}
 		}
 
-		/// <summary>格子左鍵按下：以 Manual 取料。冰箱站未就緒或空格時不呼叫 TryTake（避免無效呼叫的 log）。</summary>
+		/// <summary>
+		/// 格子左鍵按下（只認左鍵已由 Unit_FridgeSlot 過濾）：以 Manual 取料。
+		/// 冰箱站未就緒或空格時不呼叫 TryTake（避免無效呼叫的 log）；生產鏈站未就緒或已滿時也不呼叫（見 <see cref="CanChainAcceptNow"/>）。
+		/// </summary>
 		private void OnSlotPressed(int slotIndex)
 		{
 			if (!IsStationReady()) return;
 			if (slotIndex < 0 || slotIndex >= _station.SlotCount) return;
 			if (_station.GetContent(slotIndex) == null) return;
+			if (!CanChainAcceptNow()) return;
 
-			// 成功時冰箱站會同步發布 FridgeSlotChanged(Taken)，畫面由事件更新
+			// 成功時冰箱站會同步發布 FridgeSlotChanged(Taken)，畫面由事件更新；
+			// 同時同步發布 IngredientTaken，生產鏈站收到當下排入砧板佇列
 			_station.TryTake(slotIndex, IngredientTaker.Manual, out _);
+		}
+
+		/// <summary>
+		/// 取料閘門：此刻生產鏈站是否已就緒且還能排入一份。必須在按下當下呼叫（即時讀站台）——
+		/// 不可改用 <see cref="_isTakeBlocked"/>（每幀輪詢的值只用於變暗顯示，同一幀內可能已過時）。
+		/// 非巢狀取料（UI 的 pointer down 直接 TryTake）時，這裡讀到 true，緊接著的排入必定被接受（ProductionChainStation.CanEnqueue 的說明）。
+		/// </summary>
+		private bool CanChainAcceptNow()
+		{
+			// CanEnqueue 在站台未就緒時為 false
+			return _chainStation != null && _chainStation.CanEnqueue;
+		}
+
+		/// <summary>
+		/// 依生產鏈是否已滿切換格子的變暗外觀（只影響顯示）。每幀輪詢，值改變時才通知格子；<paramref name="force"/> 為 true 時一律套用。
+		/// 已滿 = 生產鏈站已就緒且不能再排入；未就緒不算已滿（不變暗）。
+		/// </summary>
+		private void UpdateTakeBlocked(bool force)
+		{
+			bool isBlocked = _chainStation != null && _chainStation.IsReady && !_chainStation.CanEnqueue;
+			if (!force && isBlocked == _isTakeBlocked) return;
+
+			_isTakeBlocked = isBlocked;
+			for (int i = 0; i < _slots.Count; i++)
+			{
+				_slots[i].SetTakeBlocked(isBlocked);
+			}
 		}
 
 		private void OnFridgeSlotChanged(FridgeSlotChangedPayload payload)
@@ -261,7 +304,12 @@ namespace Kitchen.UI
 		/// <summary>各產線的倒數格（以 <see cref="Lines"/> 的位置為索引；-1 = 無）。</summary>
 		private readonly int[] _countdownSlots = CreateNoCountdownSlots();
 		private FridgeStation _station;
+		/// <summary>生產鏈站（取料閘門與變暗外觀；null = 場景中沒有，一律不取料）。</summary>
+		private ProductionChainStation _chainStation;
+		/// <summary>共用的食材圖示快取（View_Kitchen 持有，本類別不 Dispose）。</summary>
 		private IngredientIconCache _iconCache;
+		/// <summary>上一次套用到格子的「生產鏈已滿」顯示狀態（每幀輪詢；只用於變暗，取料閘門不讀這個值）。</summary>
+		private bool _isTakeBlocked;
 		private bool _isSetup;
 	}
 }

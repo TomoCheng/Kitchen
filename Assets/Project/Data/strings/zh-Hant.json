@@ -10,5 +10,9 @@
   "ingredient.bitter_melon.name": "苦瓜",
   "dish.tomato_egg_stirfry.name": "番茄炒蛋",
   "dish.spicy_egg_stirfry.name": "香辣炒蛋",
-  "dish.sweet_onion_egg.name": "洋蔥甜炒蛋"
+  "dish.sweet_onion_egg.name": "洋蔥甜炒蛋",
+  "ui.board.title": "砧板",
+  "ui.pot.title": "鍋子",
+  "ui.plate.title": "碟子",
+  "ui.pot.full": "鍋已滿"
 }

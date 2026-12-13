@@ -30,16 +30,16 @@ namespace Kitchen.Systems
 	/// 前提是 Input System 以 dynamic update 處理事件（預設）；初始化時若偵測到其他模式會記錄警告（不自動改設定）。
 	/// 適用範圍：訂閱者是在本服務的 Update 中「同步」收到 InputTapped，早於 UI 處理同一下點擊的 pointer down。
 	/// FridgeStation 不受這個先後影響，是因為它收到時只記數、Tap 延到 LateUpdate（一定在 Take 之後），不是本服務保證了順序。
-	/// 需要「同一下點擊的 UI 動作先生效」的訂閱者（例如之後的砧板、鍋子）要比照 FridgeStation 延到 LateUpdate 處理；
+	/// 需要「同一下點擊的 UI 動作先生效」的訂閱者（例如 ProductionChainStation 的砧板 / 鍋子）要比照 FridgeStation 延到 LateUpdate 處理；
 	/// 在收到事件當下處理，看到的是 UI 動作之前的狀態。
-	/// 待決（Step 7/8）：同一下點擊開始的砧板 / 鍋子工作，要不要吃到這一下的輸入。
+	/// 已定案（2026/12/07）：同一下點擊開始的砧板工作要吃到這一下的輸入（先 Enqueue、再 Tap），ProductionChainStation 於 LateUpdate 套用。
 	/// 本服務排在預設執行順序之前（<see cref="ExecutionOrder"/>），讓文字輸入焦點以「EventSystem 處理本幀輸入之前」的狀態判定：
 	/// 例如在輸入欄按 Enter 送出時，該鍵按下當時輸入欄仍有焦點，因此不算。
 	///
 	/// 生命週期：Uninitialized →（GameManager 呼叫 <see cref="Initialize"/>）Listening。只在 Listening 且元件啟用時於 Update 輪詢。
 	/// 採輪詢、不訂閱任何 Input System 或 static 委派：沒有需要退訂的東西，連續 Play（含日後關閉 Domain 重載）不會殘留訂閱、不會重複發送；
 	/// 場景卸載時隨 GameObject 一起消失，不影響其他場景。
-	/// 場景設定：在 GameManager._managerList 中排在 FridgeStation 之後（目前為最後一個）；未列入 _managerList 時不會初始化、也就不會發送。
+	/// 場景設定：在 GameManager._managerList 中排在 FridgeStation 之後（M1 Step 7 起 ProductionChainStation 接在本服務之後）；未列入 _managerList 時不會初始化、也就不會發送。
 	/// </summary>
 	[DisallowMultipleComponent]
 	[DefaultExecutionOrder(InputTapService.ExecutionOrder)]

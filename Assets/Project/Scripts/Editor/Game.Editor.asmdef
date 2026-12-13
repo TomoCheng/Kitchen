@@ -3,9 +3,13 @@
     "rootNamespace": "Kitchen.EditorTools",
     "references": [
         "Game.Core",
+        "Game.View",
+        "Tomo.Framework.Runtime",
         "Unity.Addressables",
         "Unity.Addressables.Editor",
-        "Unity.ResourceManager"
+        "Unity.ResourceManager",
+        "Unity.TextMeshPro",
+        "UnityEngine.UI"
     ],
     "includePlatforms": [
         "Editor"
